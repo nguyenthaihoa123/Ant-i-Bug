@@ -1,0 +1,18 @@
+<idea-plugin>
+  <id>ant.framework.tools</id>
+  <name>Ant Framework Tools</name>
+  <vendor>Ant Framework</vendor>
+  <version>1.0.0</version>
+  <idea-version since-build="243" until-build="243.*"/>
+  <depends>com.intellij.modules.platform</depends>
+  <description>Generate Ant tests and record local fixture locators.</description>
+  <actions>
+    <group id="AntFramework.Tools" text="Ant Framework" popup="true">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+      <action id="AntFramework.Generate" class="ant.idea.Actions$Generate" text="Generate Ant Code…"/>
+      <action id="AntFramework.Start" class="ant.idea.Actions$Start" text="Start Local Recorder…"/>
+      <action id="AntFramework.Stop" class="ant.idea.Actions$Stop" text="Stop and Preview…"/>
+      <action id="AntFramework.Cancel" class="ant.idea.Actions$Cancel" text="Cancel Recording"/>
+    </group>
+  </actions>
+</idea-plugin>

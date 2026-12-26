@@ -1,0 +1,6 @@
+{
+  "id": "{{context:reference}}",
+  "product": "{{data:product}}",
+  "quantity": "{{data:quantity}}",
+  "source": "ant-{{env:ant.environment}}"
+}

@@ -1,0 +1,11 @@
+<aspectj>
+    <aspects>
+        <aspect name="ant.web.internal.AntStepAspect"/>
+    </aspects>
+    <weaver>
+        <include within="ant.web.internal.AntStepAspect"/>
+        <include within="ant.web.AntWebPage+"/>
+        <include within="ant.web.AntComponent+"/>
+        <include within="ant.api.AntApiService+"/>
+    </weaver>
+</aspectj>

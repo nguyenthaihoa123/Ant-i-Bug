@@ -1,0 +1,4 @@
+[
+  {"caseName":"Đúng mật khẩu","account":{"email":"camper@example.com","password":"demo-password"},"status":200},
+  {"caseName":"Sai mật khẩu","account":{"email":"camper@example.com","password":"not-the-demo-password"},"status":401}
+]

@@ -1,0 +1,188 @@
+name: Ant Quickstart from source
+"on":
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ant-quickstart.yml'
+      - 'README.md'
+      - 'AGENTS.md'
+      - 'quickstart/**'
+      - 'ant-*/**'
+      - 'ant-reactor.xml'
+      - 'pom.xml'
+      - 'src/**'
+      - 'examples/**'
+  pull_request:
+    paths:
+      - '.github/workflows/ant-quickstart.yml'
+      - 'README.md'
+      - 'AGENTS.md'
+      - 'quickstart/**'
+      - 'ant-*/**'
+      - 'ant-reactor.xml'
+      - 'pom.xml'
+      - 'src/**'
+      - 'examples/**'
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      zip-id: ${{ steps.upload-quickstart.outputs.artifact-id }}
+      zip-sha256: ${{ steps.upload-quickstart.outputs.artifact-digest }}
+    defaults:
+      run:
+        working-directory: quickstart/ai
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build Ant from source and install Chromium
+        env:
+          ANT_CHROMIUM_WITH_DEPS: '1'
+        run: sh setup.sh
+      - name: Run tests and check the JSON result
+        run: |
+          java -jar .ant/ant-cli.jar test . --json > quickstart-result.json
+          python3 verify-result.py
+      - name: Retain the local fixture report
+        id: upload-source-report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ant-quickstart-results
+          path: |
+            quickstart/ai/quickstart-result.json
+            quickstart/ai/target/ant-runs/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Download the uploaded report
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ steps.upload-source-report.outputs.artifact-id }}
+          path: ${{ runner.temp }}/ant-quickstart-results
+      - name: Verify JSON and dashboard from the downloaded artifact
+        run: |
+          cd "$RUNNER_TEMP/ant-quickstart-results"
+          GITHUB_STEP_SUMMARY= python3 "$GITHUB_WORKSPACE/quickstart/ai/verify-result.py"
+          python3 - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+
+          result = json.loads(Path("quickstart-result.json").read_text(encoding="utf-8"))
+          run = result["run"]
+          dashboard = Path(run["report"]).read_text(encoding="utf-8")
+          statuses = re.findall(r"<details\b[^>]*\bdata-status=['\"]([^'\"]+)['\"]", dashboard)
+          if statuses != ["PASS"] * run["passed"] or "OrderLookupTest-showsReadyForKnownOrder-" not in dashboard:
+              raise SystemExit("Downloaded Ant dashboard does not match the passing JSON result")
+          summary = f"Downloaded artifact verified: JSON schema {result['schemaVersion']}, HTML dashboard {len(statuses)}/{run['started']} PASS."
+          print(summary)
+          PY
+          echo 'Verified `quickstart-result.json` and the matching HTML dashboard after downloading `ant-quickstart-results`.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Package the standalone Quickstart ZIP
+        if: github.event_name != 'pull_request'
+        run: python3 ../package-ai.py --repository .ant/repository --output "$RUNNER_TEMP/Ant-Quickstart-for-AI.zip"
+      - name: Upload the standalone ZIP for direct download
+        if: github.event_name != 'pull_request'
+        id: upload-quickstart
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/Ant-Quickstart-for-AI.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - name: Link the Quickstart download
+        if: github.event_name != 'pull_request'
+        env:
+          QUICKSTART_URL: ${{ steps.upload-quickstart.outputs.artifact-url }}
+          QUICKSTART_SHA256: ${{ steps.upload-quickstart.outputs.artifact-digest }}
+        run: |
+          printf '\n[Download Ant-Quickstart-for-AI.zip](%s)\n\nSHA-256 `%s`\n' \
+            "$QUICKSTART_URL" "$QUICKSTART_SHA256" >> "$GITHUB_STEP_SUMMARY"
+
+  verify-zip:
+    name: Verify downloaded ZIP (${{ matrix.os }})
+    if: github.event_name != 'pull_request'
+    needs: test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    steps:
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Download the uploaded Quickstart ZIP
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.test.outputs.zip-id }}
+          path: ${{ runner.temp }}/ant-quickstart-zip
+          skip-decompress: true
+      - name: Match the digest and extract the starter
+        shell: pwsh
+        env:
+          QUICKSTART_SHA256: ${{ needs.test.outputs.zip-sha256 }}
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'ant-quickstart-zip/Ant-Quickstart-for-AI.zip'
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $env:QUICKSTART_SHA256) {
+            throw 'Downloaded Quickstart ZIP digest differs from the uploaded artifact'
+          }
+          $extracted = Join-Path $env:RUNNER_TEMP 'ant-quickstart-extracted'
+          Expand-Archive -LiteralPath $zip -DestinationPath $extracted
+          $starter = Join-Path $extracted 'ant-ai-quickstart'
+          foreach ($required in @('.agents/skills/ant-testing/SKILL.md', '.github/workflows/ant-quickstart.yml')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $starter $required) -PathType Leaf)) {
+              throw "Missing ZIP entry: $required"
+            }
+          }
+          Write-Output "Verified downloaded ZIP SHA-256: $env:QUICKSTART_SHA256"
+      - name: Set up the extracted starter on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/ant-quickstart-extracted/ant-ai-quickstart
+        run: .\setup.ps1
+      - name: Set up the extracted starter on Linux
+        if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}/ant-quickstart-extracted/ant-ai-quickstart
+        env:
+          ANT_CHROMIUM_WITH_DEPS: '1'
+        run: sh setup.sh
+      - name: Run the downloaded starter and open the matching dashboard
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/ant-quickstart-extracted/ant-ai-quickstart
+        run: |
+          java -jar .ant/ant-cli.jar test . --json > quickstart-result.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python verify-result.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $result = Get-Content -Raw -LiteralPath quickstart-result.json | ConvertFrom-Json
+          if ($result.run.started -ne 1) { throw 'Expected exactly one passing Quickstart case' }
+          $report = (Resolve-Path -LiteralPath $result.run.report).Path
+          $url = [Uri]::new($report).AbsoluteUri
+          mvn -B -ntp org.codehaus.mojo:exec-maven-plugin:3.8.0:java `
+            '-Dexec.mainClass=com.microsoft.playwright.CLI' '-Dexec.classpathScope=test' `
+            "-Dexec.args=screenshot --browser chromium --wait-for-selector details[data-status=PASS] $url dashboard-preview.png"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Output "Opened the dashboard for $($result.run.cases[0].id) in Chromium"
+      - name: Retain the downloaded ZIP test evidence
+        uses: actions/upload-artifact@v6
+        with:
+          name: ant-quickstart-zip-results-${{ runner.os }}
+          path: |
+            ${{ runner.temp }}/ant-quickstart-extracted/ant-ai-quickstart/quickstart-result.json
+            ${{ runner.temp }}/ant-quickstart-extracted/ant-ai-quickstart/target/ant-runs/
+            ${{ runner.temp }}/ant-quickstart-extracted/ant-ai-quickstart/dashboard-preview.png
+          if-no-files-found: error
+          retention-days: 7

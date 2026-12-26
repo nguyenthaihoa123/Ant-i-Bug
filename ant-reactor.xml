@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>ant</groupId>
+    <artifactId>ant-framework-reactor</artifactId>
+    <version>1.0.0</version>
+    <packaging>pom</packaging>
+    <modules>
+        <module>pom.xml</module>
+        <module>ant-core</module>
+        <module>ant-api</module>
+        <module>ant-database</module>
+        <module>ant-wait</module>
+        <module>ant-web</module>
+        <module>ant-cli</module>
+        <module>ant-mobile</module>
+    </modules>
+</project>

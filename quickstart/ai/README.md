@@ -1,0 +1,65 @@
+# Ant Quickstart for AI
+
+Run a local Web and REST API test, then use the included `ant-testing` skill to add another scenario. The sample starts its own loopback server and uses synthetic orders.
+
+## Start from a Git link
+
+Give a coding agent with terminal access the repository URL and a test requirement:
+
+> `<Git clone URL>` — Add an unknown-order test. Verify HTTP 404 with code `ORDER_NOT_FOUND` and confirm the browser displays `Order not found`. Run the tests and share the report.
+
+The agent can clone the repository with Git, read the root `AGENTS.md` and the starter instructions, and run setup inside `quickstart/ai`. It should run the existing case first, add the requested test, and rerun the suite. The result should include the exit code, case counts, and HTML dashboard path. Setup builds Ant from the checkout and uses a project-local Maven repository.
+
+The agent needs Git, JDK 21, Maven 3.9.9, and access to Maven dependencies and Chromium. For a private repository, configure GitHub read access in the agent's environment before starting.
+
+## Download the Quickstart ZIP
+
+1. On GitHub, open **Actions → Ant Quickstart from source** in this repository.
+2. Open a successful run on `main` and click **Ant-Quickstart-for-AI.zip** under **Artifacts**. The run summary links to the same file and lists its SHA-256 digest.
+3. Extract the ZIP once and open the `ant-ai-quickstart` directory.
+
+The workflow requests 30-day retention for the ZIP. If no recent download is available, a repository maintainer can use **Run workflow** on `main` to create a new ZIP.
+
+## Set up the starter
+
+Use JDK 21 and Maven 3.9.9 on PATH. Check both with `java -version` and `mvn -version`. Run setup from the extracted `ant-ai-quickstart` directory. If you cloned the repository, run it from `quickstart/ai` in the source checkout.
+
+**Windows PowerShell**
+
+```powershell
+.\setup.ps1
+```
+
+**Linux**
+
+```sh
+sh setup.sh
+```
+
+On Ubuntu CI or a disposable Linux host where you have permission to install Playwright's OS dependencies, run `ANT_CHROMIUM_WITH_DEPS=1 sh setup.sh`. If the matching Chromium build is already available, set `ANT_SKIP_CHROMIUM_INSTALL=1` to reuse it.
+
+Setup uses a project-local Maven repository under `.ant/repository` and stages the matching CLI at `.ant/ant-cli.jar`. Source mode builds Ant from its parent checkout. The ZIP includes the matching Ant modules and CLI. Maven needs access to its configured dependency repositories on the first run, and Playwright may need network access to install Chromium.
+
+## Run your first test
+
+```sh
+java -jar .ant/ant-cli.jar test . --json
+```
+
+The known-order case checks HTTP 200, then looks up the same order in Chromium and verifies that the page shows `READY`. Expect `started=1`, `passed=1`, and `failures=0` in the JSON counts. Open the project-relative path in `run.report` to view the Ant HTML dashboard. To save the JSON, redirect stdout to a file and keep stderr visible for diagnostics.
+
+## Add a case with an AI agent
+
+Open this folder in the agent. Give it this prompt:
+
+> Use `$ant-testing` and the local orders contract to add an unknown-order test. Verify HTTP 404 with code `ORDER_NOT_FOUND`, then check that looking up the same ID in the browser displays `Order not found`. Reuse the existing fixture and Page Object, run the suite, and give me the Ant dashboard path.
+
+The [orders contract](REQUIREMENT.md) defines both scenarios. Inspect the result and the generated assertions before sharing the test.
+
+## Run in GitHub Actions
+
+The workflow builds the CLI and Ant modules from the same source commit. It runs the starter from source, then checks the published ZIP by downloading and running it on Windows and Linux. The run's `ant-quickstart-results` artifact contains the source-run JSON and dashboard.
+
+For a standalone starter repository, put the extracted files at the repo root, including `.github`, `.agents`, `.mvn`, and `.ant-bundle`. The workflow runs the local fixture on Chromium and attaches `quickstart-result.json` and the dashboard as the `ant-quickstart-results` artifact. After downloading it, open the `run.report` path under the artifact root.
+
+This starter bundles a CLI and runner built together with JSON support. Its preview is distributed separately from the existing Ant Framework 1.0.0 release.

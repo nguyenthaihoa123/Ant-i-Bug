@@ -1,0 +1,2 @@
+/ci/run.sh text eol=lf
+/quickstart/ai/setup.sh text eol=lf

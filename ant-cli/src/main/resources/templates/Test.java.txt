@@ -1,0 +1,18 @@
+package demo;
+
+import ant.assertions.AntAssert;
+import ant.data.AntData;
+import org.junit.jupiter.api.Tag;
+
+import static ant.data.AntMapData.mapData;
+
+class @NAME@Test extends ant.test.AntWebTest {
+    private final @NAME@Page page = new @NAME@Page();
+
+    @Tag("smoke")
+    @ant.junit.AntTest
+    @AntData("data/@NAME@.json")
+    void greetsVisitor() {
+        AntAssert.verifyEquals(mapData("#expected"), page.open().greet(mapData("#name")));
+    }
+}

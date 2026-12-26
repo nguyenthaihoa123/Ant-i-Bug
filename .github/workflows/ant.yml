@@ -1,0 +1,59 @@
+name: Ant verification
+"on": [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build local artifacts
+        run: mvn -B -ntp -f ant-reactor.xml -DskipTests install
+      - name: Prepare Chromium
+        run: >-
+          mvn -B -ntp -f ant-web/pom.xml org.codehaus.mojo:exec-maven-plugin:3.5.0:java
+          -Dexec.mainClass=com.microsoft.playwright.CLI "-Dexec.args=install --with-deps chromium"
+      - name: Run smoke shard
+        run: sh ci/run.sh -Dant.suite=LoginDataTest,RunnerApiTest -Dant.tags=smoke -Dant.shard=${{ matrix.shard }}/2
+      - name: Verify smoke shard counts
+        shell: sh
+        run: |
+          set -- ant-web/target/ant-runs/shard-${{ matrix.shard }}-of-2/run-*/summary.txt
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            echo "Expected exactly one smoke summary for this shard." >&2
+            exit 1
+          fi
+          expected='started=2 passed=2 aborted=0 skipped=0 failures=0'
+          if [ "$(cat "$1")" != "$expected" ]; then
+            echo "Smoke shard did not pass both required cases." >&2
+            exit 1
+          fi
+      - name: Retain counts only
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: counts-${{ matrix.shard }}
+          path: ant-web/target/ant-runs/shard-${{ matrix.shard }}-of-2/run-*/summary.txt
+          if-no-files-found: error
+          retention-days: 7
+  prepare:
+    needs: smoke
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build image and check isolated API fixture
+        run: |
+          docker build -t ant-framework:smoke .
+          docker run --rm ant-framework:smoke

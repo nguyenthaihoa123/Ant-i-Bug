@@ -1,0 +1,3 @@
+Case,City,code,qty,active,empty,missing,id
+north,Hanoi,0011,1,false,,null,${uuid}
+south,"Đà Nẵng, ""VN""",0012,2,true,,null,${uuid}

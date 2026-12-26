@@ -1,0 +1,16 @@
+- Case: north
+  City: Hanoi
+  code: "0011"
+  qty: 1
+  active: false
+  empty: ""
+  missing: null
+  id: ${uuid}
+- Case: south
+  City: 'Đà Nẵng, "VN"'
+  code: "0012"
+  qty: 2
+  active: true
+  empty: ""
+  missing: null
+  id: ${uuid}

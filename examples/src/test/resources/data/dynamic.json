@@ -1,0 +1,9 @@
+{
+  "account": {
+    "email": "${randomEmail}",
+    "phone": "${randomPhone}",
+    "name": "${randomName}"
+  },
+  "code": "ORDER-${today:yyyyMMdd}-${randomDigits:6}",
+  "id": "${uuid}"
+}

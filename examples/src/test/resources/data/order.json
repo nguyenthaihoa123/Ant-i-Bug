@@ -1,0 +1,5 @@
+{
+  "product": "Bàn phím cơ Ant",
+  "quantity": 2,
+  "reference": "ANT-${randomDigits:6}"
+}

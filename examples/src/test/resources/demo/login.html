@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ant Framework · Đăng nhập</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #eef3f8;
+         color: #11253d; font: 17px/1.55 system-ui, sans-serif; }
+  main { width: min(100% - 48px, 520px); padding: 36px; background: #fff; border: 1px solid #d8e3ee;
+         border-radius: 18px; box-shadow: 0 18px 48px #213e5e16; }
+  header { font-weight: 700; color: #294d71; border-bottom: 1px solid #e2e9f0; padding-bottom: 14px; }
+  h1 { margin: 18px 0 12px; line-height: 1.2; }
+  label { display: block; margin-bottom: 12px; font-weight: 600; }
+  input, button { display: block; width: 100%; padding: 10px 12px; border-radius: 8px; font: inherit; }
+  input { margin-top: 4px; border: 1px solid #adbfd1; }
+  button { border: 0; background: #1b527e; color: white; font-weight: 700; cursor: pointer; }
+  output { display: block; padding: 12px; border-radius: 8px; background: #e5f4ed; color: #174e37; }
+  [hidden] { display: none !important; }
+</style>
+<main>
+  <header>Ant Framework</header>
+  <form data-testid="login-form">
+    <h1>Đăng nhập</h1>
+    <label>Email <input type="email" name="email" required></label>
+    <label>Password <input type="password" name="password" required></label>
+    <button data-testid="sign-in" type="submit">Đăng nhập</button>
+  </form>
+  <p data-testid="login-loading" role="status" hidden>Đang xác thực...</p>
+  <p id="error" role="alert" hidden>Thông tin đăng nhập chưa đúng.</p>
+  <section data-testid="account" hidden>
+    <h1>Đăng nhập thành công</h1>
+    <p>Email tài khoản</p>
+    <output data-testid="signed-in-email"></output>
+  </section>
+</main>
+<script>
+  const form = document.querySelector('form');
+  const loading = document.querySelector('[data-testid="login-loading"]');
+  const error = document.querySelector('#error');
+  const account = document.querySelector('[data-testid="account"]');
+
+  function showAccount(email) {
+    account.querySelector('output').textContent = email;
+    form.hidden = true;
+    account.hidden = false;
+    document.title = 'Ant Framework · Tài khoản';
+  }
+
+  const savedEmail = localStorage.getItem('demo.email');
+  if (savedEmail) showAccount(savedEmail);
+
+  form.addEventListener('input', () => {
+    const oldButton = form.querySelector('button');
+    oldButton.replaceWith(oldButton.cloneNode(true));
+  });
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const credentials = Object.fromEntries(new FormData(form));
+    loading.hidden = false;
+    error.hidden = true;
+    form.querySelector('button').disabled = true;
+    try {
+      const response = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(credentials)
+      });
+      if (!response.ok) throw new Error('Authentication failed');
+      const accountData = await response.json();
+      localStorage.setItem('demo.email', accountData.email);
+      showAccount(accountData.email);
+    } catch {
+      error.hidden = false;
+      form.querySelector('button').disabled = false;
+    } finally {
+      loading.hidden = true;
+    }
+  });
+</script>
+</html>

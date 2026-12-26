@@ -1,0 +1,35 @@
+name: Ant Quickstart
+"on": [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Ant and Chromium
+        env:
+          ANT_CHROMIUM_WITH_DEPS: '1'
+        run: sh setup.sh
+      - name: Run tests and check the JSON result
+        run: |
+          java -jar .ant/ant-cli.jar test . --json > quickstart-result.json
+          python3 verify-result.py
+      - name: Retain the local fixture report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ant-quickstart-results
+          path: |
+            quickstart-result.json
+            target/ant-runs/
+          if-no-files-found: ignore
+          retention-days: 7

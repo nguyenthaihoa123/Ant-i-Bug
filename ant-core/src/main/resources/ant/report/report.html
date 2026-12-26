@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ant · Kết quả kiểm thử</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#182c42;font:15px/1.6 system-ui,sans-serif}
+main{width:min(1080px,94%);margin:36px auto}header,nav,h3,summary{display:flex;align-items:center;gap:16px}
+header{justify-content:space-between;color:#506481}header strong{letter-spacing:3px;color:#00695c}
+h1{font-size:clamp(24px,4vw,36px);letter-spacing:-1px;margin:20px 0}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}
+article,details,input,select{background:white;border:1px solid #dee4ed;border-radius:12px}
+article{padding:14px 20px;color:#526780}article strong{display:block;font-size:28px}
+nav{margin:26px 0 16px}input,select{min-width:0;padding:12px;font:inherit}input{flex:1}
+details{margin:10px 0;overflow:hidden}summary{padding:16px;cursor:pointer;font-weight:600}
+summary div{flex:1;overflow-wrap:anywhere}summary:after{content:'＋'}details[open] summary:after{content:'−'}
+small,time{font-size:12px;color:#576c85;font-weight:500}time{text-align:right;font-variant-numeric:tabular-nums}
+b{font-size:11px;letter-spacing:.5px;border-radius:6px;padding:4px 9px;background:#eef1fa;text-align:center}
+.PASS{color:#09664e;background:#dcf6ed}.FAIL,.TIMEOUT{color:#a12942;background:#ffe6eb}.SKIP{color:#815003;background:#fff2d2}
+h3{margin:0;padding:12px 18px;background:#eef3fa;font-size:14px;flex-wrap:wrap}a{color:#155798}
+.event{display:grid;grid-template-columns:85px 1fr 74px 68px;align-items:center;gap:8px;padding:9px 16px;border-top:1px solid #eef1f5;font-size:13px;overflow-wrap:anywhere}
+@media(max-width:570px){.event{grid-template-columns:minmax(0,1fr) 72px}.event small,.event time{font-size:11px}.event small{grid-column:1/-1}.event time{grid-column:2}summary{gap:6px;padding:9px}header{flex-wrap:wrap}}
+.panels{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin-top:14px}
+.panels article{min-width:0}h2{font-size:16px;color:#182c42;margin:0 0 10px}
+.bars{display:flex;align-items:end;gap:8px;overflow:auto;height:125px}
+.bar{display:grid;justify-items:center;gap:4px;min-width:38px;flex:1;font-size:12px;text-decoration:none}
+.bar i{display:block;background:#8bb4dc;min-height:3px;border-radius:4px 4px 0 0;width:80%}
+.bar:last-child i,.bar:hover i{background:#007461}
+.line{display:flex;align-items:center;gap:10px;margin:8px 0;justify-content:space-between;font-size:13px}
+.line span{overflow-wrap:anywhere}.line strong{font-size:14px}.line progress{accent-color:#007461;width:24%}
+button{font:inherit;cursor:pointer;border:1px solid #b6c6db;background:#fff;color:#274367;border-radius:10px;padding:12px}
+button[aria-pressed=true]{background:#164465;color:white}nav{flex-wrap:wrap;gap:8px}nav input{min-width:160px}
+.event a{margin-left:10px;white-space:nowrap;font-weight:600}.event small{overflow-wrap:normal}
+.flaky{background:#fff1cf;color:#734200}
+:focus-visible{outline:3px solid #007461;outline-offset:-3px}
+.event small{color:#356875;font-variant-numeric:tabular-nums}
+.event span,summary div,header small{min-width:0;overflow-wrap:anywhere}
+@media(max-width:570px){.event small br{display:none}.event small{white-space:pre-wrap}.event span{padding-left:0!important}nav input{flex-basis:100%}}
+</style>
+<main><header><strong>ANT / API + WEB + DATABASE</strong><small>@runId · @date · Tổng thời gian @duration</small></header>
+<h1>Kết quả kiểm thử</h1>
+<section><article>Tổng số<strong>@total</strong></article><article class="PASS">Đạt<strong>@pass</strong></article>
+<article class="FAIL">Lỗi<strong>@fail</strong></article><article>Bỏ qua<strong>@skip</strong></article><article>Lượt chạy lại<strong>@retries</strong></article></section>
+<section class="panels">
+<article><h2>Tỷ lệ đạt qua các lần chạy</h2><div class="bars">@bars</div><small>Chọn cột để mở báo cáo cùng bộ test</small></article>
+<article><h2>Môi trường và nền tảng</h2>@groups</article>
+<article><h2>Lỗi cuối theo loại</h2>@errors<hr><small>Đạt sau khi chạy lại · @recovered case</small></article>
+</section>
+<nav><input aria-label="Tìm kiếm" placeholder="Tìm test, dữ liệu hoặc bước…" type="search">
+<select aria-label="Trạng thái"><option value="">Tất cả</option><option>PASS</option><option>FAIL</option><option>SKIP</option></select>
+<button id="retry" aria-pressed="false">Có retry</button><button id="flaky" aria-pressed="false">Đạt sau lỗi</button><button id="slow" aria-pressed="false">Chậm nhất trước</button></nav>
+<div id="cases">
+@cases
+</div>
+<p hidden>Không tìm thấy kết quả phù hợp.</p></main>
+<script>
+const query=document.querySelector('input'), statusFilter=document.querySelector('select');
+const retry=document.querySelector('#retry'), slow=document.querySelector('#slow'), cases=document.querySelector('#cases');
+const flaky=document.querySelector('#flaky');
+const rows=Array.from(cases.children);
+function filter(){
+ let visible=0;
+ for(const row of document.querySelectorAll('details')){
+   row.hidden=(flaky.ariaPressed==='true' && row.dataset.flaky!=='true') ||
+     (retry.ariaPressed==='true' && row.dataset.retry!=='true') ||
+     !!(statusFilter.value && row.dataset.status!==statusFilter.value) ||
+     !row.textContent.toLowerCase().includes(query.value.toLowerCase().trim());
+   if(!row.hidden)visible++;
+ }
+ document.querySelector('p').hidden=visible>0;
+}
+query.oninput=statusFilter.onchange=filter;
+for(const button of [retry,flaky]) button.onclick=()=>{button.ariaPressed=String(button.ariaPressed!=='true');filter()};
+slow.onclick=()=>{
+ slow.ariaPressed=String(slow.ariaPressed!=='true');
+ const ordered=slow.ariaPressed==='true'?[...rows].sort((a,b)=>Number(b.dataset.ms)-Number(a.dataset.ms)):rows;
+ cases.append(...ordered);
+};
+</script></html>

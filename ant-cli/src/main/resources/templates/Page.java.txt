@@ -1,0 +1,32 @@
+package demo;
+
+import ant.core.AntStep;
+import ant.web.AntWebElement;
+import ant.web.InjectComponent;
+import ant.web.WebElement;
+
+public final class @NAME@Page extends ant.web.AntWebPage {
+    @WebElement("main") private AntWebElement panel;
+    @InjectComponent(within = "panel") private @NAME@Component form;
+
+    @AntStep("Open local form")
+    public @NAME@Page open() {
+        page().playwrightPage().setContent("""
+                <main>
+                  <input aria-label="Name"><button>Greet</button><output></output>
+                </main>
+                <script>
+                  document.querySelector('button').onclick = () => {
+                    document.querySelector('output').textContent = 'Hello ' + document.querySelector('input').value;
+                  };
+                </script>
+                """);
+        return this;
+    }
+
+    @AntStep("Submit greeting")
+    public String greet(String value) {
+        form.greet(value);
+        return form.greeting();
+    }
+}

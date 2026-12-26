@@ -1,0 +1,48 @@
+name: Ant Web and API agent demo
+"on":
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/ant-agent-demo.yml'
+      - 'ci/agent-demo.sh'
+      - '**/pom.xml'
+      - 'ant-reactor.xml'
+      - 'src/**'
+      - 'ant-cli/**'
+      - 'ant-core/**'
+      - 'ant-web/**'
+      - 'ant-api/**'
+      - 'ant-database/**'
+      - 'ant-wait/**'
+      - 'examples/**'
+permissions:
+  contents: read
+
+jobs:
+  orders:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build Ant and package the CLI
+        run: mvn -B -ntp -f ant-reactor.xml -DskipTests install
+      - name: Install Chromium for Playwright
+        run: >-
+          mvn -B -ntp -f ant-web/pom.xml org.codehaus.mojo:exec-maven-plugin:3.8.0:java
+          -Dexec.mainClass=com.microsoft.playwright.CLI "-Dexec.args=install --with-deps chromium"
+      - name: Verify the orders flow and generate the Ant dashboard
+        run: sh ci/agent-demo.sh
+      - name: Retain the synthetic demo result and dashboard
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ant-orders-dashboard
+          path: target/ant-agent-demo-*/
+          if-no-files-found: ignore
+          retention-days: 7

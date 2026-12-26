@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><title>Ant · Đơn hàng</title>
+<style>
+*{box-sizing:border-box}body{background:#f1f5f8;color:#153043;font:16px/1.5 system-ui;margin:0}
+header{color:white;background:#12344a;padding:22px 7%;font-weight:700;letter-spacing:2px}
+main{max-width:620px;margin:56px auto}small{color:#547080;font-size:14px}
+article{background:white;border:1px solid #dce6ed;border-radius:18px;padding:32px;box-shadow:0 8px 30px #18375509}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+h1{margin:4px 0 24px;font-size:32px}b{color:#22516a}hr{border:none;border-bottom:1px solid #dce6ed;margin:26px 0}
+#status{border-radius:22px;font-size:13px;padding:7px 13px;background:#fff0d4;color:#86490e}
+#status.done{background:#d8f7e8;color:#046240}button{background:#087660;border:0;border-radius:10px;color:white;padding:14px 18px;font:inherit;font-weight:600}
+button:disabled{background:#e3f7ef;color:#046240}#legacy{display:none}
+</style>
+<header>ANT &nbsp; / &nbsp; WEB + API</header>
+<main><small>ĐƠN HÀNG &nbsp; / &nbsp; CHI TIẾT</small><h1>Thông tin đơn hàng</h1>
+<article><div class="row"><b id="reference"></b><strong id="status"></strong></div><hr>
+<div class="row"><div><small>Sản phẩm</small><h2 id="product"></h2></div><div><small>Số lượng</small><h2 id="quantity"></h2></div></div>
+<hr><div class="row"><small id="note">Đang tải dữ liệu…</small><button disabled id="legacy">Xác nhận</button>
+<button id="confirm" disabled>Xác nhận đơn</button></div></article></main>
+<script>
+const path = "/ui/orders/" + encodeURIComponent(new URLSearchParams(location.search).get("id"));
+const btn = document.querySelector("#confirm");
+function show(order) {
+  const done = order.status === "CONFIRMED";
+  for(const key of ["product","quantity","status"]) document.getElementById(key).textContent = order[key];
+  document.querySelector("#reference").textContent = order.id;
+  document.querySelector("#status").classList.toggle("done", done);
+  document.querySelector("#note").textContent = done ? "Đã cập nhật trên máy chủ" : "Chờ xác nhận";
+  btn.disabled = done;
+  btn.textContent = done ? "✓ Đã xác nhận" : "Xác nhận đơn";
+}
+btn.onclick = async () => {
+  btn.disabled = true;
+  const response = await fetch(path + "/confirm", {method:"POST"});
+  if (response.ok) show(await response.json());
+};
+fetch(path).then(response => response.json()).then(show);
+</script></html>

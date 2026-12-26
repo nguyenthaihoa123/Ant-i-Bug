@@ -1,0 +1,19 @@
+package demo;
+
+import ant.web.AntWebElement;
+import ant.web.WebElement;
+
+public final class @NAME@Component extends ant.web.AntComponent {
+    @WebElement("input") private AntWebElement name;
+    @WebElement("button") private AntWebElement submit;
+    @WebElement("output") private AntWebElement greeting;
+
+    public void greet(String value) {
+        name.inputValue(value);
+        submit.clickElement();
+    }
+
+    public String greeting() {
+        return greeting.getText();
+    }
+}

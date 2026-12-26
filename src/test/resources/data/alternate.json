@@ -1,0 +1,8 @@
+{
+  "email": "alternate@example.test",
+  "city": "Đà Nẵng",
+  "attempts": 2,
+  "active": true,
+  "empty": null,
+  "roles": ["viewer"]
+}
