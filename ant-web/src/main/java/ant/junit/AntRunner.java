@@ -1,5 +1,6 @@
 package ant.junit;
 
+import ant.config.AntConfig;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,7 @@ import org.junit.platform.launcher.listeners.SummaryGeneratingListener;
 
 import java.io.IOException;
 import java.nio.file.*;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListSet;
@@ -36,6 +38,7 @@ public abstract class AntRunner {
         Set<String> previous = options.rerun() ? new HashSet<>(Files.readAllLines(latest)) : Set.of();
         if (options.rerun()) previous.removeIf(String::isBlank);
         var output = Files.createTempDirectory(Files.createDirectories(root), "run-");
+        var startedAt = Instant.now();
         var request = LauncherDiscoveryRequestBuilder.request()
                 .configurationParameter(REPORT, output.resolve("report").toAbsolutePath().toString());
         if (!previous.isEmpty()) request.configurationParameter(CASES, String.join("\n", previous));
@@ -86,6 +89,9 @@ public abstract class AntRunner {
             var portableResult = mapper.createObjectNode().put("schemaVersion", 1);
             portableResult.set("run", portableRun);
             portableResult.set("dashboard", mapper.readTree(report.resolveSibling("dashboard-summary.json").toFile()));
+            portableResult.set("manifest", ReportManifest.create(mapper, options, AntConfig.load(getClass()),
+                    run.runId(), startedAt,
+                    mapper.readTree(report.resolveSibling("dashboard-cases.json").toFile())));
             writeReportZip(output, report, mapper.writeValueAsBytes(portableResult));
         }
         if (results.getTestsStartedCount() == 0 && results.getTotalFailureCount() == 0) {

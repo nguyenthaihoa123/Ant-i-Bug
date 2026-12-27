@@ -57,3 +57,60 @@ jobs:
         run: |
           docker build -t ant-framework:smoke .
           docker run --rm ant-framework:smoke
+  global-report:
+    name: Verify offline global report
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build Quickstart and test the report merger
+        env:
+          ANT_CHROMIUM_WITH_DEPS: '1'
+        run: |
+          sh quickstart/ai/setup.sh
+          mvn -B -ntp -f ant-cli/pom.xml -Dtest=AntCliTest,ReportMergerTest test
+      - name: Merge three Quickstart runs
+        run: python3 ci/global-report.py create quickstart/ai "$RUNNER_TEMP/global-report"
+      - name: Upload the merged ZIP
+        id: report
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/global-report/ant-global-report.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+      - name: Download the uploaded ZIP
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ steps.report.outputs.artifact-id }}
+          path: ${{ runner.temp }}/downloaded-global-report
+          skip-decompress: true
+      - name: Open the downloaded dashboard without network access
+        env:
+          REPORT_SHA256: ${{ steps.report.outputs.artifact-digest }}
+          REPORT_URL: ${{ steps.report.outputs.artifact-url }}
+        run: |
+          report="$RUNNER_TEMP/downloaded-global-report"
+          printf '%s  %s\n' "$REPORT_SHA256" "$report/ant-global-report.zip" | sha256sum -c
+          python3 ci/global-report.py extract "$report/ant-global-report.zip" "$report/extracted"
+          docker run --rm --network none \
+            --mount "type=bind,source=$report/extracted,target=/report,readonly" \
+            --entrypoint sh mcr.microsoft.com/playwright:v1.64.0-noble -ec '
+              chrome=$(find /ms-playwright -type f -name chrome | head -n 1)
+              test -n "$chrome"
+              "$chrome" --headless --no-sandbox --disable-dev-shm-usage --dump-dom \
+                file:///report/index.html
+            ' > "$report/dashboard.html"
+          grep -Fq 'Missing shard 1' "$report/dashboard.html"
+          grep -Fq '>New failure<' "$report/dashboard.html"
+          grep -Fq '>Fixed<' "$report/dashboard.html"
+          grep -Fq '1 duplicate ZIP ignored' "$report/dashboard.html"
+          printf 'Opened index.html from the downloaded ZIP with networking disabled.\n'
+          printf '[Download ant-global-report.zip](%s)\n\nSHA-256 `%s`\n' \
+            "$REPORT_URL" "$REPORT_SHA256" >> "$GITHUB_STEP_SUMMARY"

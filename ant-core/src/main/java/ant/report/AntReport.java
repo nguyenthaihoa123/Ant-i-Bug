@@ -2,6 +2,7 @@ package ant.report;
 
 import ant.event.AntEvent;
 import ant.event.AntMask;
+import com.fasterxml.jackson.core.JsonFactory;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -209,6 +210,7 @@ public final class AntReport implements AutoCloseable {
         Files.createDirectories(directory);
         var rows = new StringBuilder();
         var failureRows = new StringBuilder();
+        var logicalCases = new ArrayList<ReportCase>();
         var keys = new ArrayList<String>();
         var groups = new TreeMap<String, int[]>();
         var environments = new TreeSet<String>();
@@ -245,6 +247,10 @@ public final class AntReport implements AutoCloseable {
             long total = history.stream().mapToLong(r -> r.millis).sum();
             millis += total;
             String errorType = last.status.equals("FAIL") ? failureType(last) : "";
+            if (portableAssets) {
+                logicalCases.add(new ReportCase(entry.getKey().id(), title, last.suite, environment, last.platform,
+                        last.status, history.size(), flaky, total, errorType, caseId));
+            }
             if (!errorType.isEmpty()) {
                 failureRows.append("<li><div><a class='case-link' href='#").append(caseId).append("'>")
                         .append(escape(title)).append("</a><span>").append(escape(failureLabel(last)))
@@ -296,6 +302,7 @@ public final class AntReport implements AutoCloseable {
         String html = PLACEHOLDER.matcher(template).replaceAll(match ->
                 Matcher.quoteReplacement(Objects.requireNonNull(fields.get(match.group(1))).toString()));
         if (portableAssets) {
+            writeCases(logicalCases);
             Files.writeString(directory.resolve("dashboard-summary.json"), """
                     {"total":%d,"passed":%d,"failed":%d,"skipped":%d,"recovered":%d,"retries":%d,"durationMs":%d}
                     """.formatted(cases.size(), passed, failed, skipped, recovered, retries, millis));
@@ -307,6 +314,33 @@ public final class AntReport implements AutoCloseable {
         }
         System.out.println("[AntReport] " + AntMask.redact(output.toString()));
     }
+
+    private void writeCases(List<ReportCase> logicalCases) throws IOException {
+        try (var output = Files.newOutputStream(directory.resolve("dashboard-cases.json"));
+             var json = new JsonFactory().createGenerator(output)) {
+            json.writeStartArray();
+            for (var entry : logicalCases) {
+                json.writeStartObject();
+                json.writeStringField("id", AntMask.redact(entry.id()));
+                json.writeStringField("name", entry.name());
+                json.writeStringField("suite", entry.suite());
+                json.writeStringField("environment", entry.environment());
+                json.writeStringField("platform", entry.platform());
+                json.writeStringField("status", entry.status());
+                json.writeNumberField("attempts", entry.attempts());
+                json.writeBooleanField("recovered", entry.recovered());
+                json.writeNumberField("durationMs", entry.durationMs());
+                json.writeStringField("errorType", entry.errorType());
+                json.writeStringField("anchor", entry.anchor());
+                json.writeEndObject();
+            }
+            json.writeEndArray();
+        }
+    }
+
+    private record ReportCase(String id, String name, String suite, String environment, String platform,
+                              String status, int attempts, boolean recovered, long durationMs,
+                              String errorType, String anchor) {}
 
     private static String runContext(Set<String> suites, Set<String> environments, Set<String> platforms) {
         String result = contextLine("Suite", suites) + contextLine("Environment", environments)

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ant Global Report</title>
+<style>
+  :root{color-scheme:dark;--background:#0c1423;--panel:#152137;--line:#29394f;--muted:#a6b7cf;--ink:#f1f5fc;--accent:#fbb774}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--background);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+  header,main{width:min(1120px,calc(100% - 40px));margin:auto}
+  header{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;padding:48px 0 22px}
+  h1,h2,p{margin:0}h1{font-size:clamp(28px,5vw,46px);line-height:1.1;letter-spacing:-.045em}
+  h2{font-size:20px;letter-spacing:-.02em}p,small,.muted{color:var(--muted)}
+  header p{margin-top:8px}a{color:#9dc9ff;text-underline-offset:3px}a:hover{color:white}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+  .filters{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 16px}
+  label{display:flex;align-items:center;gap:8px;color:var(--muted)}
+  select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:6px;max-width:min(420px,70vw)}
+  .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
+  .metric,.panel{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:16px}
+  .metric strong{display:block;font-size:28px;line-height:1.2;font-variant-numeric:tabular-nums}.metric span{color:var(--muted)}
+  .panel{margin:16px 0;overflow-x:auto}
+  .panel p{margin:4px 0 14px}
+  #trend{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+  .barRow{display:grid;grid-template-columns:minmax(105px,1fr) minmax(70px,3fr) auto;gap:12px;align-items:center}
+  .barRow span,.barRow small{overflow-wrap:anywhere}
+  .bar{height:12px;background:var(--background);border-radius:6px;display:flex;overflow:hidden}
+  .passBar{background:#59d6a0}.failBar{background:#fa8791}.skipBar{background:#899bb6}
+  table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}
+  td,th{padding:10px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:12px;color:var(--muted)}td:last-child,th:last-child{padding-right:0}
+  tbody tr:last-child td{border-bottom:0}
+  .badge{white-space:nowrap;color:#c2d0e2;font-size:12px;font-weight:700}
+  .PASS,.FIXED{color:#79e1b4}.FAIL,.NEW,.RECURRING,.FIRST_OBSERVED{color:#ff9ba5}.INCOMPLETE{color:#ffd295}
+  footer{padding:8px 0 28px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header><div><h1>Ant Global Report</h1><p>Run history, shard coverage, and failure changes</p></div>
+  <a href="global-result.json">View JSON</a></header>
+<main>
+  <div class="filters"><label for="cohort">Run scope</label><select id="cohort"><option value="">All scopes</option></select></div>
+  <section class="metrics" aria-label="Overview" id="metrics"></section>
+  <section class="panel"><h2>Recent test outcomes</h2><p>Counts from received shards. Green&nbsp;pass · Red&nbsp;fail · Gray&nbsp;skip</p>
+    <ul id="trend"></ul></section>
+  <section class="panel"><h2>Runs</h2><p>Open a shard report to inspect attempts, steps, and available captures.</p>
+    <table><thead><tr><th>Run</th><th>Status</th><th>Pass / fail / skip</th><th>Recovered / retries</th><th>Shard coverage</th></tr></thead>
+      <tbody id="runs"></tbody></table></section>
+  <section class="panel"><h2>Failure changes</h2><p>Compares observed outcomes in the same scope, test, environment, and platform. Missing or skipped outcomes do not imply a fix.</p>
+    <table><thead><tr><th>Change</th><th>Case</th><th>Run</th><th>Previous observation</th></tr></thead><tbody id="changes"></tbody></table></section>
+  <footer id="import"></footer>
+</main>
+<script>
+  "use strict";
+  const data = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob("{{DATA}}"), char => char.charCodeAt(0))));
+  const byId = id => document.getElementById(id);
+  const node = (tag, text, className) => {
+    const element = document.createElement(tag);
+    if (text !== undefined) element.textContent = text;
+    if (className) element.className = className;
+    return element;
+  };
+  const link = (text, href) => {
+    const element = node("a", text);
+    element.href = href;
+    return element;
+  };
+  const scopeKey = cohort => JSON.stringify(cohort);
+  const scopeLabel = cohort => {
+    if (!cohort) return "Legacy report";
+    const {project, branch, scope, environment, browsers, selection} = cohort;
+    const filters = [["Suite", selection.suites], ["Exclude suites", selection.excludeSuites],
+      ["Tags", selection.tags], ["Exclude tags", selection.excludeTags]]
+      .filter(([, values]) => values.length).map(([label, values]) => label + " " + values.join(", "));
+    return [project, branch, scope, environment, browsers.join(", "), ...filters, selection.rerun ? "Rerun" : ""]
+      .filter(Boolean).join(" · ");
+  };
+  const statuses = {
+    PASS:"Passed", FAIL:"Failed", SKIP:"Skipped", INCOMPLETE:"Incomplete", LEGACY:"Legacy",
+    FIRST_OBSERVED:"First observed failure", NEW:"New failure", RECURRING:"Recurring failure", FIXED:"Fixed"
+  };
+  const badge = status => node("span", statuses[status], "badge " + status);
+  const showEmpty = (target, columns, text) => {
+    const row = target.insertRow(), cell = row.insertCell();
+    cell.colSpan = columns;
+    cell.append(node("span", text, "muted"));
+  };
+  const sum = totals => totals.passed + totals.failed + totals.skipped;
+  for (const [key, label] of new Map(data.runs.map(run => [scopeKey(run.cohort), scopeLabel(run.cohort)]))) {
+    byId("cohort").add(new Option(label, key));
+  }
+  const zipCount = count => " ZIP" + (count === 1 ? "" : "s");
+  byId("import").textContent = data.uniqueArchives + " unique" + zipCount(data.uniqueArchives)
+    + " · " + data.duplicateArchives + " duplicate" + zipCount(data.duplicateArchives) + " ignored";
+  function render() {
+    const filter = byId("cohort").value;
+    const matches = item => !filter || scopeKey(item.cohort) === filter;
+    const runs = data.runs.filter(matches).reverse();
+    const changes = data.changes.filter(matches).reverse();
+    const metrics = byId("metrics"), runRows = byId("runs"), changeRows = byId("changes"), trend = byId("trend");
+    for (const target of [metrics, runRows, changeRows, trend]) target.replaceChildren();
+    for (const [label, value] of [
+      ["Runs", runs.length], ["Incomplete runs", runs.filter(run => run.status === "INCOMPLETE").length],
+      ["Observed cases", runs.reduce((total, run) => total + (run.totals ? sum(run.totals) : 0), 0)],
+      ["Failed cases", runs.reduce((total, run) => total + (run.totals?.failed ?? 0), 0)],
+      ["Fixed cases", changes.filter(change => change.status === "FIXED").length]
+    ]) {
+      const card = node("div", undefined, "metric");
+      card.append(node("strong", value), node("span", label));
+      metrics.append(card);
+    }
+    const recent = runs.filter(run => run.startedAt !== null).slice(0, 12).reverse();
+    const max = Math.max(1, ...recent.map(run => sum(run.totals)));
+    for (const run of recent) {
+      const line = node("li", undefined, "barRow");
+      const bar = node("div", undefined, "bar");
+      const counts = [run.totals.passed, run.totals.failed, run.totals.skipped];
+      for (const [index, className] of ["passBar", "failBar", "skipBar"].entries()) {
+        const piece = node("div", undefined, className);
+        piece.style.width = counts[index] / max * 100 + "%";
+        bar.append(piece);
+      }
+      line.append(node("span", run.group + (run.status === "INCOMPLETE" ? " · Incomplete" : "")), bar,
+        node("small", counts.join(" / ")));
+      trend.append(line);
+    }
+    if (!recent.length) trend.append(node("li", "No timestamped runs.", "muted"));
+    for (const run of runs) {
+      const row = runRows.insertRow(), title = row.insertCell();
+      title.append(node("strong", run.group), node("br"), node("small", scopeLabel(run.cohort)));
+      if (run.startedAt) title.append(node("br"), node("small", new Date(run.startedAt).toLocaleString()));
+      if (run.commit) title.append(node("br"), node("code", run.commit.slice(0, 12)));
+      row.insertCell().append(badge(run.status));
+      const outcome = run.totals ?? run.legacyInvocations, outcomeCell = row.insertCell();
+      outcomeCell.textContent = [outcome.passed, outcome.failed, outcome.skipped].join(" / ");
+      if (run.legacyInvocations) outcomeCell.append(node("br"), node("small", "JUnit totals · " + outcome.aborted + " aborted"));
+      row.insertCell().textContent = run.totals ? run.totals.recovered + " / " + run.totals.retries : "—";
+      const coverage = row.insertCell();
+      if (run.expectedShards) {
+        coverage.append(node("strong", run.shards.length + " / " + run.expectedShards));
+        if (run.missingShards.length) {
+          const ranges = run.missingShards.map(({first, last}) => first === last ? first : first + "–" + last);
+          coverage.append(node("br"), node("small", "Missing shard" + (run.expectedShards - run.shards.length > 1 ? "s " : " ") + ranges.join(", ")));
+        }
+      } else coverage.append(node("small", "Coverage unknown"));
+      for (const shard of run.shards) {
+        coverage.append(node("br"), link(shard.number ? "Shard " + shard.number : "Open report", shard.report));
+      }
+    }
+    for (const change of changes) {
+      const row = changeRows.insertRow();
+      row.insertCell().append(badge(change.status));
+      const info = row.insertCell(), test = change.test.result;
+      info.append(link(test.name, change.test.report), node("br"),
+        node("small", [test.suite, test.environment, test.platform, test.errorType].filter(Boolean).join(" · ")));
+      row.insertCell().textContent = change.group;
+      const prior = row.insertCell();
+      if (change.previousReport) prior.append(link(change.previousGroup, change.previousReport));
+      else prior.textContent = "—";
+    }
+    if (!changes.length) showEmpty(changeRows, 4, "No failure changes recorded.");
+  }
+  byId("cohort").addEventListener("change", render);
+  render();
+</script>
+</body>
+</html>

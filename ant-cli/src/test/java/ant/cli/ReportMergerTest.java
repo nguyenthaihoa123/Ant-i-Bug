@@ -1,0 +1,132 @@
+package ant.cli;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
+
+import static ant.cli.ReportArchive.JSON;
+import static org.junit.jupiter.api.Assertions.*;
+
+class ReportMergerTest {
+    @TempDir Path temp;
+
+    @Test void detectsDuplicateZipsAndTracksOnlyObservedCases() throws IOException {
+        Path input = Files.createDirectory(temp.resolve("inputs"));
+        Path first = input.resolve("01.zip");
+        write(first, result("run-one", 1, 1, 2, "a", "PASS", "main"), null);
+        Files.copy(first, input.resolve("copy.zip"));
+        write(input.resolve("02.zip"), result("run-two", 2, 1, 2, "a", "FAIL", "main"), null);
+        write(input.resolve("03.zip"), result("run-two", 2, 2, 2, "b", "PASS", "main"), null);
+        write(input.resolve("04.zip"), result("run-three", 3, 1, 1, "a", "PASS", "main"), null);
+        write(input.resolve("other-branch.zip"), result("other-branch", 2, 1, 1, "a", "FAIL", "feature"), null);
+        Path output = temp.resolve("result.zip");
+
+        assertEquals(0, AntCli.run("report", "merge", input.toString(), "--out=" + output));
+        try (var zip = new ZipFile(output.toFile())) {
+            JsonNode merged = JSON.readTree(zip.getInputStream(zip.getEntry("global-result.json")));
+            assertNotNull(zip.getEntry("index.html"));
+            assertEquals(6, merged.path("inputArchives").asInt());
+            assertEquals(1, merged.path("duplicateArchives").asInt());
+            assertEquals("INCOMPLETE", merged.at("/runs/0/status").asText());
+            assertEquals(2, merged.at("/runs/0/missingShards/0/first").asInt());
+            assertEquals(2, merged.at("/runs/0/missingShards/0/last").asInt());
+            assertEquals(2, merged.at("/runs/1/shards").size());
+            assertEquals(1, merged.at("/runs/2/totals/failed").asInt());
+            assertEquals("NEW", merged.at("/changes/0/status").asText());
+            assertEquals("FIRST_OBSERVED", merged.at("/changes/1/status").asText());
+            assertEquals("FIXED", merged.at("/changes/2/status").asText());
+            assertEquals("run-two", merged.at("/changes/2/previousGroup").asText());
+            for (var change : merged.path("changes")) {
+                String page = change.at("/test/report").asText().split("#")[0];
+                assertNotNull(zip.getEntry(page));
+                assertNotNull(zip.getEntry(page.replace("index.html", "assets/1-screenshot.png")));
+            }
+        }
+    }
+
+    @Test void preservesLegacyAndCountsRetryOnce() throws IOException {
+        Path input = Files.createDirectory(temp.resolve("inputs"));
+        var old = result("legacy", 1, 1, 1, "a", "PASS", "main");
+        old.remove("manifest");
+        write(input.resolve("legacy.zip"), old, null);
+        var earliest = old.deepCopy();
+        earliest.remove("dashboard");
+        ((ObjectNode) earliest.path("run")).put("started", 2).put("aborted", 1).put("passed", 1).put("skipped", 0);
+        write(input.resolve("older.zip"), earliest, null);
+        var retry = result("retry", 1, 1, 1, "a", "PASS", "main");
+        ((ObjectNode) retry.at("/manifest/cases/0")).put("attempts", 2).put("recovered", true);
+        ((ObjectNode) retry.path("dashboard")).put("recovered", 1).put("retries", 1);
+        write(input.resolve("retry.zip"), retry, null);
+        Path output = temp.resolve("result.zip");
+
+        ReportMerger.merge(input, output);
+        try (var zip = new ZipFile(output.toFile())) {
+            JsonNode merged = JSON.readTree(zip.getInputStream(zip.getEntry("global-result.json")));
+            assertEquals(1, merged.at("/runs/0/cases").size());
+            assertEquals(1, merged.at("/runs/0/totals/recovered").asInt());
+            assertEquals(1, merged.at("/runs/0/totals/retries").asInt());
+            assertEquals("LEGACY", merged.at("/runs/1/status").asText());
+            assertTrue(merged.at("/runs/1/cases").isEmpty());
+            assertTrue(merged.at("/runs/2/totals").isNull());
+            assertEquals(1, merged.at("/runs/2/legacyInvocations/aborted").asInt());
+        }
+    }
+
+    @Test void refusesShardConflictsAndUnsafeArchivePathsWithoutWritingOutput() throws IOException {
+        Path input = Files.createDirectory(temp.resolve("inputs"));
+        Path output = temp.resolve("result.zip");
+        write(input.resolve("a.zip"), result("run", 1, 1, 2, "a", "PASS", "main"), null);
+        write(input.resolve("b.zip"), result("run", 1, 1, 2, "a", "FAIL", "main"), null);
+        IOException conflict = assertThrows(IOException.class, () -> ReportMerger.merge(input, output));
+        assertTrue(conflict.getMessage().contains("conflicting archives for shard 1"));
+        assertFalse(Files.exists(output));
+        Files.delete(input.resolve("b.zip"));
+        write(input.resolve("unsafe.zip"), result("run", 1, 2, 2, "b", "PASS", "main"), "assets/../unsafe.txt");
+        assertThrows(IOException.class, () -> ReportMerger.merge(input, output));
+        assertFalse(Files.exists(output));
+    }
+
+    private static ObjectNode result(String group, int day, int shard, int expected, String id, String status,
+                                     String branch) {
+        var root = JSON.createObjectNode().put("schemaVersion", 1);
+        int failed = "FAIL".equals(status) ? 1 : 0;
+        root.putObject("run").put("runId", group).put("report", "index.html").put("failures", failed);
+        root.putObject("dashboard").put("total", 1).put("passed", 1 - failed).put("failed", failed).put("skipped", 0)
+                .put("recovered", 0).put("retries", 0).put("durationMs", 12);
+        var manifest = root.putObject("manifest").put("schemaVersion", 1).put("project", "orders")
+                .put("branch", branch).put("commit", "commit-" + day).put("group", group).put("scope", "smoke")
+                .put("environment", "Local")
+                .put("startedAt", "2026-12-0" + day + "T00:00:00Z").put("shard", shard).put("expectedShards", expected);
+        manifest.putArray("browsers").add("CHROMIUM");
+        var selection = manifest.putObject("selection").put("rerun", false);
+        for (String field : new String[]{"suites", "excludeSuites", "tags", "excludeTags"}) selection.putArray(field);
+        manifest.putArray("cases").addObject().put("id", id).put("name", "Check " + id).put("suite", "OrdersTest")
+                .put("environment", "Local").put("platform", "chromium").put("status", status).put("attempts", 1)
+                .put("recovered", false).put("durationMs", 12).put("errorType", "").put("anchor", "case-1");
+        return root;
+    }
+
+    private static void write(Path target, ObjectNode result, String unsafe) throws IOException {
+        try (var zip = new ZipOutputStream(Files.newOutputStream(target))) {
+            add(zip, "result.json", JSON.writeValueAsBytes(result));
+            add(zip, "index.html", "<details id='case-1'></details>".getBytes(StandardCharsets.UTF_8));
+            add(zip, "assets/1-screenshot.png", new byte[]{1});
+            if (unsafe != null) add(zip, unsafe, new byte[]{1});
+        }
+    }
+
+    private static void add(ZipOutputStream zip, String name, byte[] data) throws IOException {
+        zip.putNextEntry(new ZipEntry(name));
+        zip.write(data);
+        zip.closeEntry();
+    }
+}

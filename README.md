@@ -26,6 +26,8 @@ java -jar .ant/ant-cli.jar test . --json
 
 The test checks that a known order returns HTTP 200 and displays `READY` in Chromium. Extract `ant-report.zip` from the run directory and open `index.html` to see the dashboard. You can also download `ant-report.zip` directly from a Quickstart run under **Actions → Artifacts**. The [Quickstart guide](quickstart/ai/README.md) explains how to find the ZIP and add another scenario.
 
+Use [`ant-cli report merge`](ant-cli/README.md#combine-portable-reports) to combine reports from several runs or shards into one offline dashboard.
+
 ## Brand assets
 
 [Horizontal logo](branding/ant-locator/ant-framework-logo.png) · [GitHub icon](branding/ant-locator/ant-framework-github-icon.png) · [IntelliJ icon](branding/ant-locator/ant-framework-intellij-icon.png)
