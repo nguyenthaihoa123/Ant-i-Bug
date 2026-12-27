@@ -10,7 +10,7 @@ Set `ant.captureOnStep=true` in `ant.properties` to capture the active tab after
 mvn -f ant-reactor.xml -pl ant-web -am test "-Dtest=AntWebUsageExampleTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Dant.captureOnStep=true"
 ```
 
-Open `ant-web/target/ant-report/index.html`, open a test case, and select **Step screenshots** (**Ảnh bước** in the report). Each session gets its own directory under `target/ant-artifacts`. Files are numbered in completion order. Login steps that create separate sessions use separate directories. With reporting disabled, JUnit still prints the path. API-only tests and sessions with no open tab skip screenshots. Ant logs capture failures as warnings and preserves the original test failure.
+Open `ant-web/target/ant-report/index.html`, open a test case, and select **Step screenshot** beside the relevant step. Each session gets its own directory under `target/ant-artifacts`. Files are numbered in completion order. Login steps that create separate sessions use separate directories. With reporting disabled, JUnit still prints the path. API-only tests and sessions with no open tab skip screenshots. Ant logs capture failures as warnings and preserves the original test failure.
 
 PNG screenshots mask `input[type=password]` and elements marked `data-ant-mask` in frames. Set `ant.traceOnFailure=false` or `ANT_TRACE_ON_FAILURE=false` to keep failure screenshots while disabling traces. By default, tracing follows `ant.captureOnFailure`. Screenshots can include other private content, and traces can include DOM or network data. Enable capture only in suitable environments and store the artifacts accordingly.
 
@@ -201,9 +201,9 @@ Ant captures the current tab's viewport with the same PNG masking rules. The thr
 
 ## Read the report
 
-Each `run-*.html` includes the run ID and start time. Open a case to inspect attempts, status, and duration. A `+… ms` offset measures time from the start of the attempt to the recorded event. **Passed after failure** (**Đạt sau lỗi**) shows cases that failed on an earlier attempt and ended in PASS. **Retried** (**Có retry**) also includes cases that still fail. Use Tab and Enter to open cases or change filters.
+Each `run-*.html` includes the run ID and start time. Open a case to inspect its attempts, status, and duration. A `+… ms` offset measures time from the start of the attempt to the recorded event. **Passed after retry** shows cases that failed on an earlier attempt and ended in PASS. **Retried** also includes cases that still failed. Use Tab and Enter to open cases or change filters.
 
-The dashboard shows pass rates for up to 10 runs with the same case IDs, environment, and browser. Each column opens that run's HTML report. History starts with the first run using this version. **Retried** and **Slowest first** (**Chậm nhất trước**) use final case results, and the duration includes all retry attempts. Failures are grouped by the final exception type. Cases that recover after a retry are counted separately. Keep `target/ant-report/history` and the `run-*.html` files to retain history across builds. `mvn clean` removes history stored under `target`.
+**Case Outcomes** shows final case results with first-try passes and passes after retry in separate groups. **Slowest Cases** ranks cases by total duration across attempts. **Failures by Type** groups the final failures when more than one type occurs. In the local report, **Recent comparable runs** shows pass rates for up to 10 runs with the same case IDs, environment, and browser. Each column opens that run's HTML report. Keep `target/ant-report/history` and the `run-*.html` files to retain history across builds. `mvn clean` removes history stored under `target`.
 
 ## Run suites, tags, and shards
 

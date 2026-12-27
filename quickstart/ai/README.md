@@ -50,6 +50,10 @@ The known-order case checks HTTP 200, then looks up the same order in Chromium a
 
 For automation, `run.report` in the CLI output still points to the project's HTML report. To save the CLI JSON separately, redirect stdout to a file and keep stderr visible for diagnostics.
 
+Start at **Failures to Investigate** to jump to a failing case. Select a group in **Case Outcomes** to filter the case list, or open a case from **Slowest Cases**. Case durations include all attempts. **Failures by Type** appears when the run has more than one final failure type. Expand an attempt to see its timeline and captures.
+
+In the ZIP's `result.json`, `dashboard` counts each case once, including cases that passed after retry. `run` contains the JUnit execution counts, which can include aborted attempts.
+
 ## Add a case with an AI agent
 
 Open this folder in the agent. Give it this prompt:

@@ -112,6 +112,16 @@ class AntFeaturesTest {
             var page = web().context().page().playwrightPage();
             page.navigate(directory.resolve("index.html").toUri().toString());
             assertEquals(2, page.locator("details").count());
+            assertEquals("en", page.locator("html").getAttribute("lang"));
+            assertEquals("Test Run Report", page.locator("h1").innerText());
+            assertTrue(page.locator("#outcome-legend [data-outcome=FIRST_PASS]").isDisabled());
+            assertFalse(page.locator("#failure-chart").isVisible());
+            var recovered = page.locator("#outcome-legend [data-outcome=RECOVERED]");
+            assertEquals("1", recovered.locator("strong").innerText());
+            recovered.press("Enter");
+            assertEquals(1, page.locator("details[data-flaky=true]:visible").count());
+            page.locator("#flaky").press("Space");
+            page.locator("#status").selectOption("");
             assertEquals(2, page.locator("details").first().locator("h3").count());
             assertEquals(0, page.locator("details script").count());
             assertEquals(2, page.locator(".bar").count());
@@ -121,12 +131,17 @@ class AntFeaturesTest {
             page.locator("#retry").click();
             page.locator("#slow").click();
             assertEquals("2000", page.locator("details").first().getAttribute("data-ms"));
-            page.locator("select").selectOption("PASS");
+            page.locator("#status").selectOption("PASS");
             assertEquals(1, page.locator("details:visible").count());
             page.locator("input").fill("logout");
-            assertTrue(page.locator("p").isVisible());
-            page.locator("select").selectOption("FAIL");
+            assertTrue(page.locator("#empty").isVisible());
+            page.locator("#status").selectOption("FAIL");
             assertEquals(1, page.locator("details:visible").count());
+            page.locator("#status").selectOption("PASS");
+            page.locator(".failure-list .case-link").click();
+            assertEquals(2, page.locator("details:visible").count());
+            assertEquals(true, page.locator("details[data-status=FAIL][open] > summary")
+                    .evaluate("el => el === document.activeElement"));
         }
 
         @Test @AntData("data/public-page.json")

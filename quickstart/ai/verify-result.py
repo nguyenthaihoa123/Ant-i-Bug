@@ -19,10 +19,17 @@ def read_archive(path):
         if result["run"]["report"] != "index.html":
             raise SystemExit("The archived JSON must point directly to index.html")
         dashboard = archive.read("index.html").decode("utf-8")
-        for href in re.findall(r"\bhref=['\"]([^'\"]+)['\"]", dashboard):
-            target = unquote(unescape(href))
-            if target != "index.html" and (not target.startswith("assets/") or target not in names):
+        fragments = set(re.findall(r"\bid=['\"]([^'\"]+)['\"]", dashboard))
+        for link in re.findall(r"\b(?:href|src)=['\"]([^'\"]+)['\"]", dashboard):
+            target = unquote(unescape(link))
+            if target == "index.html" or target.startswith("#") and target[1:] in fragments:
+                continue
+            if not target.startswith("assets/") or target not in names:
                 raise SystemExit(f"Dashboard link is missing from the ZIP: {target}")
+        counts = dict(re.findall(r"data-count=['\"]([^'\"]+)['\"]>(\d+)<", dashboard))
+        for key in ("total", "passed", "failed", "skipped", "recovered"):
+            if counts.get(key) != str(result["dashboard"][key]):
+                raise SystemExit(f"Dashboard count differs from the JSON: {key}")
         return result, dashboard
 
 

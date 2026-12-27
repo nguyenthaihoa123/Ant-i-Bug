@@ -7,11 +7,19 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** One HTML file per JUnit root. Only event metadata and artifact links enter the report. */
 public final class AntReport implements AutoCloseable {
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss 'UTC'", Locale.ROOT)
+            .withZone(ZoneOffset.UTC);
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{([a-z]+)}}");
     private final Path directory;
     private final boolean portableAssets;
     private final Map<Path, Path> assets = new LinkedHashMap<>();
@@ -84,7 +92,7 @@ public final class AntReport implements AutoCloseable {
                 .replace("\"", "&quot;").replace("'", "&#39;");
     }
 
-    private String link(Path path, String label) throws IOException {
+    private String assetHref(Path path) throws IOException {
         if (!Files.isRegularFile(path)) return "";
         if (portableAssets) path = copyAsset(path.toAbsolutePath().normalize());
         String href;
@@ -94,7 +102,12 @@ public final class AntReport implements AutoCloseable {
         } catch (IllegalArgumentException differentDrive) {
             href = path.toUri().toASCIIString();
         }
-        return "<a href='" + escape(href) + "'>" + label + " ↗</a>";
+        return escape(href);
+    }
+
+    private String link(Path path, String label) throws IOException {
+        String href = assetHref(path);
+        return href.isEmpty() ? "" : "<a class='artifact-link' href='" + href + "'>" + label + "</a>";
     }
 
     private Path copyAsset(Path source) throws IOException {
@@ -108,14 +121,38 @@ public final class AntReport implements AutoCloseable {
     }
 
     private static String badge(String status) {
-        return "<b class='" + status + "'>" + status + "</b>";
+        return "<b class='badge " + status + "'>" + status + "</b>";
     }
 
-    private void render(StringBuilder html, Run run) throws IOException {
-        html.append("<h3>").append(badge(run.status)).append(" Lần ").append(run.attempt)
-                .append(" · ").append(run.millis).append(" ms");
+    private static String failureLabel(Run run) {
+        return run.events.stream()
+                .filter(event -> event.kind() != AntEvent.Kind.TEST && event.status() == AntEvent.Status.FAIL)
+                .findFirst().map(event -> {
+                    String action = (event.action() + " " + event.target()).strip();
+                    if (event.steps().isEmpty() || event.steps().getLast().equals(action)) return action;
+                    return event.steps().getLast() + " · " + action;
+                }).orElse("Failure outside a test step");
+    }
+
+    private static String failureType(Run run) {
+        return run.events.stream().filter(event -> event.kind() == AntEvent.Kind.TEST)
+                .map(AntEvent::errorType).filter(type -> !type.isBlank()).findFirst().orElse("Unknown");
+    }
+
+    private static String caseTitle(String name, String suite) {
+        int separator = Math.max(suite.lastIndexOf('.'), suite.lastIndexOf('$'));
+        String prefix = suite.substring(separator + 1) + "-";
+        String title = name.startsWith(prefix) ? name.substring(prefix.length()).replaceFirst("-row[0-9]+$", "") : name;
+        title = title.replaceAll("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ");
+        return title.isEmpty() ? name : Character.toUpperCase(title.charAt(0)) + title.substring(1);
+    }
+
+    private void renderAttempt(StringBuilder html, Run run, String timelineId) throws IOException {
+        boolean open = !run.status.equals("PASS");
+        html.append("<section class='attempt'><div class='attempt-header'><h3>").append(badge(run.status))
+                .append(" Attempt ").append(run.attempt).append(" <time>").append(run.millis).append(" ms</time>");
         if (run.artifacts != null) {
-            html.append(link(run.artifacts.resolve("screenshot.png"), "Ảnh chụp"))
+            html.append(link(run.artifacts.resolve("screenshot.png"), "Screenshot"))
                 .append(link(run.artifacts.resolve("trace.zip"), "Trace"));
         }
         if (run.media != null) {
@@ -125,42 +162,76 @@ public final class AntReport implements AutoCloseable {
                     if (name.endsWith(".webm") && Files.size(path) > 0) html.append(link(path, "Video"));
                     if (name.matches("visual-[0-9]+")) {
                         html.append("<span>").append(name.substring(7)).append("</span>")
-                                .append(link(path.resolve("expected.png"), "Mẫu"))
-                                .append(link(path.resolve("actual.png"), "Thực tế"))
-                                .append(link(path.resolve("diff.png"), "Khác biệt"));
+                                .append(link(path.resolve("expected.png"), "Expected"))
+                                .append(link(path.resolve("actual.png"), "Actual"))
+                                .append(link(path.resolve("diff.png"), "Difference"));
                     }
                 }
             }
         }
-        html.append("</h3>");
+        html.append("</h3><button class='timeline-toggle' type='button' aria-expanded='").append(open)
+                .append("' aria-controls='").append(timelineId).append("'>")
+                .append(open ? "Hide timeline" : "Show timeline").append("</button></div>")
+                .append("<div class='attempt-content' id='").append(timelineId).append("'")
+                .append(open ? "" : " hidden").append("><div class='timeline'>");
+        if (run.status.equals("FAIL")) {
+            html.append("<div class='attempt-failure'><strong>").append(escape(failureLabel(run)))
+                    .append("</strong><code>").append(escape(failureType(run))).append("</code></div>");
+        }
         for (var e : run.events) {
+            if (e.status() == AntEvent.Status.START) continue;
             int depth = e.steps().size() - (e.kind() == AntEvent.Kind.STEP ? 1 : 0);
-            long offset = Math.max(0, java.time.Duration.between(run.start, e.timestamp()).toMillis());
-            html.append("<div class='event'><small>+").append(offset).append(" ms <br>").append(e.kind()).append("</small><span style='padding-left:")
-                .append(16 * Math.max(0, depth)).append("px'>").append(escape(e.action() + " " + e.target()))
-                .append(" <strong>").append(escape(e.errorType())).append("</strong>")
-                .append(run.stepImages.containsKey(e) ? link(run.stepImages.get(e), "Ảnh bước") : "")
-                .append("</span>")
+            long offset = Math.max(0, Duration.between(run.start, e.timestamp()).toMillis());
+            html.append("<div class='event' data-outcome='").append(e.status()).append("'><span class='event-position'>+")
+                .append(offset).append(" ms<small>").append(e.kind()).append("</small></span>")
+                .append("<div class='event-description' style='--depth:").append(Math.clamp(depth, 0, 5)).append("'>")
+                .append(escape((e.action() + " " + e.target()).strip()))
+                .append(e.errorType().isBlank() ? "" : " <code>" + escape(e.errorType()) + "</code>")
+                .append(run.stepImages.containsKey(e) ? link(run.stepImages.get(e), "Step screenshot") : "")
+                .append("</div>")
                 .append(badge(e.status().name())).append("<time>").append(e.duration().toMillis())
                 .append(" ms</time></div>");
         }
+        html.append("</div>");
+        if (run.status.equals("FAIL") && run.artifacts != null) {
+            String screenshot = assetHref(run.artifacts.resolve("screenshot.png"));
+            if (!screenshot.isEmpty()) {
+                html.append("<figure class='capture'><a href='").append(screenshot)
+                        .append("'><img src='").append(screenshot)
+                        .append("' alt='Screenshot at the time of failure' loading='lazy'></a>")
+                        .append("<figcaption>Failure screenshot · Open full size</figcaption></figure>");
+            }
+        }
+        html.append("</div></section>");
     }
 
     @Override public synchronized void close() throws IOException {
         Files.createDirectories(directory);
         var rows = new StringBuilder();
+        var failureRows = new StringBuilder();
         var keys = new ArrayList<String>();
-        var errors = new TreeMap<String, Integer>();
         var groups = new TreeMap<String, int[]>();
+        var environments = new TreeSet<String>();
+        var platforms = new TreeSet<String>();
+        var suites = new TreeSet<String>();
         int recovered = 0;
         int passed = 0, skipped = 0, retries = 0;
         long millis = 0;
+        int caseNumber = 0;
         for (var entry : cases.entrySet()) {
             var history = entry.getValue();
             history.sort(Comparator.comparingInt(run -> run.attempt));
             var last = history.getLast();
+            String caseId = "case-" + ++caseNumber;
+            String name = last.name.replaceFirst("-attempt[0-9]+$", "");
+            String title = caseTitle(name, last.suite);
+            String environment = last.environment.isBlank() ? "Default" : last.environment;
+            String platform = last.platform.isBlank() ? "—" : last.platform;
+            environments.add(environment);
+            if (!last.platform.isBlank()) platforms.add(last.platform);
+            suites.add(last.suite);
             boolean flaky = last.status.equals("PASS") && history.stream().anyMatch(run -> run.status.equals("FAIL"));
-            String label = last.environment + (last.platform.isEmpty() ? "" : " · " + last.platform);
+            String label = environment + (last.platform.isEmpty() ? "" : " · " + last.platform);
             keys.add(entry.getKey().id() + "|" + label);
             int[] group = groups.computeIfAbsent(label, key -> new int[2]);
             group[1]++;
@@ -168,26 +239,33 @@ public final class AntReport implements AutoCloseable {
                 group[0]++;
                 if (flaky) recovered++;
             }
-            if (last.status.equals("FAIL")) {
-                String error = last.events.stream().filter(e -> e.kind() == AntEvent.Kind.TEST)
-                        .map(AntEvent::errorType).filter(type -> !type.isBlank()).findFirst().orElse("Chưa rõ");
-                errors.merge(error, 1, Integer::sum);
-            }
             if (last.status.equals("PASS")) passed++;
             if (last.status.equals("SKIP")) skipped++;
             retries += history.size() - 1;
             long total = history.stream().mapToLong(r -> r.millis).sum();
             millis += total;
-            rows.append("<details data-ms='").append(total).append("' data-retry='").append(history.size() > 1)
+            String errorType = last.status.equals("FAIL") ? failureType(last) : "";
+            if (!errorType.isEmpty()) {
+                failureRows.append("<li><div><a class='case-link' href='#").append(caseId).append("'>")
+                        .append(escape(title)).append("</a><span>").append(escape(failureLabel(last)))
+                        .append("</span></div><code>").append(escape(errorType)).append("</code><time>")
+                        .append(history.size()).append(history.size() == 1 ? " attempt · " : " attempts · ")
+                        .append(total).append(" ms</time></li>");
+            }
+            rows.append("<details class='case' id='").append(caseId).append("' data-ms='").append(total)
+                .append("' data-retry='").append(history.size() > 1)
                 .append("' data-flaky='").append(flaky).append("' data-platform='").append(escape(last.platform))
                 .append("' data-status='").append(last.status).append("'")
-                .append(last.status.equals("FAIL") ? " open" : "").append("><summary>")
-                .append(badge(last.status)).append("<div><small>").append(escape(last.suite + " · " + label))
-                .append("</small><br>").append(escape(last.name.replaceFirst("-attempt[0-9]+$", "")))
-                .append(flaky ? " <b class='flaky'>Đạt sau lỗi</b> " : " ").append(escape(last.row)).append("</div><time>")
-                .append(history.size() > 1 ? history.size() + " lần · " : "").append(total).append(" ms</time></summary>");
-            for (Run run : history) render(rows, run);
-            rows.append("</details>");
+                .append(" data-error='").append(escape(errorType)).append("'")
+                .append(" data-name='").append(escape(name)).append("'><summary>")
+                .append("<span class='case-name'><strong>").append(escape(title)).append("</strong><small>")
+                .append(escape(last.suite + " · " + environment + (last.row.isBlank() ? "" : " · " + last.row)))
+                .append("</small></span><span class='case-status'>").append(badge(last.status))
+                .append(flaky ? " <small class='recovered'>After retry</small>" : "")
+                .append("</span><span class='case-platform'>").append(escape(platform)).append("</span><time>")
+                .append(total).append(" ms</time></summary><div class='attempts'>");
+            for (Run run : history) renderAttempt(rows, run, caseId + "-attempt-" + run.attempt);
+            rows.append("</div></details>");
         }
         String template;
         try (var input = AntReport.class.getResourceAsStream("report.html")) {
@@ -197,24 +275,52 @@ public final class AntReport implements AutoCloseable {
         groups.forEach((label, counts) -> breakdown.append("<div class='line'><span>").append(escape(label))
                 .append("</span><progress max='").append(counts[1]).append("' value='").append(counts[0])
                 .append("'></progress><strong>").append(counts[0]).append("/").append(counts[1]).append("</strong></div>"));
-        var failures = new StringBuilder();
-        errors.forEach((label, count) -> failures.append("<div class='line'><span>").append(escape(label))
-                .append("</span><b class='FAIL'>").append(count).append("</b></div>"));
         Path output = Files.createTempFile(directory, "run-", ".html");
         String bars = ReportHistory.chart(directory, output, keys, passed, portableAssets);
-        String html = template.replace("@total", "" + cases.size()).replace("@pass", "" + passed)
-                .replace("@recovered", "" + recovered).replace("@bars", bars)
-                .replace("@errors", failures.isEmpty() ? "Không có case lỗi" : failures)
-                .replace("@groups", breakdown)
-                .replace("@fail", "" + (cases.size() - passed - skipped)).replace("@skip", "" + skipped)
-                .replace("@retries", "" + retries).replace("@duration", millis + " ms")
-                .replace("@runId", output.getFileName().toString().replace(".html", ""))
-                .replace("@date", started.toString()).replace("@cases", rows);
+        int failed = cases.size() - passed - skipped;
+        String runId = portableAssets ? directory.getParent().getFileName().toString()
+                : output.getFileName().toString().replace(".html", "");
+        Map<String, Object> fields = new HashMap<>(Map.of("total", cases.size(), "passed", passed, "failed", failed,
+                "skipped", skipped, "recovered", recovered, "retries", retries));
+        fields.put("runid", escape(runId));
+        fields.put("date", DATE.format(started));
+        fields.put("duration", millis + " ms");
+        fields.put("state", failed > 0 ? badge("FAIL") : passed > 0 ? badge("PASS") : badge("SKIP"));
+        fields.put("context", runContext(suites, environments, platforms));
+        fields.put("failures", failureRows.isEmpty() ? "<div class='empty-failure'>No failed cases.</div>"
+                : "<ul class='failure-list'>" + failureRows + "</ul>");
+        fields.put("groups", breakdown.isEmpty() ? "No case data." : breakdown);
+        fields.put("history", portableAssets ? "" : "<section class='panel history'><h2>Recent comparable runs</h2>"
+                + "<div class='bars'>" + bars + "</div></section>");
+        fields.put("cases", rows);
+        String html = PLACEHOLDER.matcher(template).replaceAll(match ->
+                Matcher.quoteReplacement(Objects.requireNonNull(fields.get(match.group(1))).toString()));
+        if (portableAssets) {
+            Files.writeString(directory.resolve("dashboard-summary.json"), """
+                    {"total":%d,"passed":%d,"failed":%d,"skipped":%d,"recovered":%d,"retries":%d,"durationMs":%d}
+                    """.formatted(cases.size(), passed, failed, skipped, recovered, retries, millis));
+        }
         Files.writeString(output, html);
         // Concurrent roots keep distinct run files and serialize index updates.
         synchronized (AntReport.class) {
             Files.writeString(directory.resolve("index.html"), html);
         }
         System.out.println("[AntReport] " + AntMask.redact(output.toString()));
+    }
+
+    private static String runContext(Set<String> suites, Set<String> environments, Set<String> platforms) {
+        String result = contextLine("Suite", suites) + contextLine("Environment", environments)
+                + contextLine("Platform", platforms);
+        String commit = System.getenv("GITHUB_SHA");
+        if (commit == null || !commit.matches("[0-9a-fA-F]{40,64}")) return result;
+        String branch = AntMask.redact(Objects.requireNonNullElse(System.getenv("GITHUB_REF_NAME"), ""));
+        return result + "<div><dt>CI commit</dt><dd><code>" + commit.substring(0, 7) + "</code> "
+                + escape(branch) + "</dd></div>";
+    }
+
+    private static String contextLine(String label, Set<String> values) {
+        if (values.isEmpty()) return "";
+        String value = values.size() <= 3 ? String.join(", ", values) : values.size() + " entries";
+        return "<div><dt>" + label + "</dt><dd>" + escape(value) + "</dd></div>";
     }
 }

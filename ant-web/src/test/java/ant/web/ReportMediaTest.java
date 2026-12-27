@@ -3,9 +3,12 @@ package ant.web;
 import ant.config.AntConfig;
 import ant.core.AntCore;
 import ant.data.AntData;
+import ant.event.AntEvent;
 import ant.junit.AntRetry;
 import ant.junit.AntTest;
+import ant.report.AntReport;
 import ant.test.AntWebTest;
+import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Playwright;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
@@ -20,6 +23,8 @@ import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.HashSet;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -27,6 +32,30 @@ import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass
 
 @Isolated
 class ReportMediaTest {
+    @Test void filtersFinalFailuresByType(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        try (var report = new AntReport(dir.toString())) {
+            var assertion = report.begin("assertion", "Orders", "Wrong order status", "demo", "CHROMIUM", "", 1);
+            assertion.accept(new AntEvent(Instant.now(), "assertion", AntEvent.Kind.TEST, "run", "demo",
+                    AntEvent.Status.FAIL, Duration.ofSeconds(2), "AssertionFailedError"));
+            var timeout = report.begin("timeout", "Orders", "Order lookup timed out", "demo", "CHROMIUM", "", 1);
+            timeout.accept(new AntEvent(Instant.now(), "timeout", AntEvent.Kind.TEST, "run", "demo",
+                    AntEvent.Status.FAIL, Duration.ofSeconds(4), "SocketTimeoutException"));
+        }
+        try (var playwright = Playwright.create(); var browser = playwright.chromium().launch()) {
+            var page = browser.newPage();
+            page.context().setOffline(true);
+            page.navigate(dir.resolve("index.html").toUri().toString());
+            assertEquals(2, page.locator("#failure-type-bars button").count());
+            page.locator("#failure-type-bars button").filter(new Locator.FilterOptions()
+                    .setHasText("AssertionFailedError")).press("Enter");
+            assertEquals("AssertionFailedError", page.locator("#error-type").inputValue());
+            assertEquals(1, page.locator("details:visible").count());
+            assertTrue(page.locator("details[data-error=AssertionFailedError]").isVisible());
+            page.locator("#slowest-cases a").first().click();
+            assertTrue(page.locator("details[data-error=SocketTimeoutException][open]").isVisible());
+        }
+    }
+
     static class Probe extends AntWebTest {
         static Path baseline;
         static final HashSet<String> seen = new HashSet<>();
@@ -148,9 +177,18 @@ class ReportMediaTest {
             assertEquals(2, page.locator("details:visible[open] h3").count());
             assertEquals(true, page.evaluate("document.documentElement.scrollWidth <= innerWidth"));
             assertTrue(page.locator("details[open]:visible .event").first().innerText().contains("ms"));
+            var timeline = page.locator("details[open]:visible .timeline-toggle").last();
+            assertEquals("false", timeline.getAttribute("aria-expanded"));
+            timeline.press("Enter");
+            assertEquals("true", timeline.getAttribute("aria-expanded"));
             page.locator("#flaky").press("Space");
-            page.locator("select").selectOption("FAIL");
+            page.locator("#status").selectOption("FAIL");
             assertEquals(2, page.locator("details:visible").count());
+            page.locator("#status").selectOption("");
+            String platform = page.locator("#platform option").nth(1).getAttribute("value");
+            page.locator("#platform").selectOption(platform);
+            assertEquals(page.locator("details[data-platform='" + platform + "']").count(),
+                    page.locator("details:visible").count());
         }
     }
 }

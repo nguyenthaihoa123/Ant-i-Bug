@@ -83,7 +83,9 @@ public abstract class AntRunner {
         if (run.report() != null) {
             var portableRun = mapper.<ObjectNode>valueToTree(run);
             portableRun.put("report", "index.html");
-            var portableResult = mapper.createObjectNode().put("schemaVersion", 1).set("run", portableRun);
+            var portableResult = mapper.createObjectNode().put("schemaVersion", 1);
+            portableResult.set("run", portableRun);
+            portableResult.set("dashboard", mapper.readTree(report.resolveSibling("dashboard-summary.json").toFile()));
             writeReportZip(output, report, mapper.writeValueAsBytes(portableResult));
         }
         if (results.getTestsStartedCount() == 0 && results.getTotalFailureCount() == 0) {

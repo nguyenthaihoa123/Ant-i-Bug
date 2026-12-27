@@ -1,76 +1,511 @@
 <!doctype html>
-<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ant · Kết quả kiểm thử</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#182c42;font:15px/1.6 system-ui,sans-serif}
-main{width:min(1080px,94%);margin:36px auto}header,nav,h3,summary{display:flex;align-items:center;gap:16px}
-header{justify-content:space-between;color:#506481}header strong{letter-spacing:3px;color:#00695c}
-h1{font-size:clamp(24px,4vw,36px);letter-spacing:-1px;margin:20px 0}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}
-article,details,input,select{background:white;border:1px solid #dee4ed;border-radius:12px}
-article{padding:14px 20px;color:#526780}article strong{display:block;font-size:28px}
-nav{margin:26px 0 16px}input,select{min-width:0;padding:12px;font:inherit}input{flex:1}
-details{margin:10px 0;overflow:hidden}summary{padding:16px;cursor:pointer;font-weight:600}
-summary div{flex:1;overflow-wrap:anywhere}summary:after{content:'＋'}details[open] summary:after{content:'−'}
-small,time{font-size:12px;color:#576c85;font-weight:500}time{text-align:right;font-variant-numeric:tabular-nums}
-b{font-size:11px;letter-spacing:.5px;border-radius:6px;padding:4px 9px;background:#eef1fa;text-align:center}
-.PASS{color:#09664e;background:#dcf6ed}.FAIL,.TIMEOUT{color:#a12942;background:#ffe6eb}.SKIP{color:#815003;background:#fff2d2}
-h3{margin:0;padding:12px 18px;background:#eef3fa;font-size:14px;flex-wrap:wrap}a{color:#155798}
-.event{display:grid;grid-template-columns:85px 1fr 74px 68px;align-items:center;gap:8px;padding:9px 16px;border-top:1px solid #eef1f5;font-size:13px;overflow-wrap:anywhere}
-@media(max-width:570px){.event{grid-template-columns:minmax(0,1fr) 72px}.event small,.event time{font-size:11px}.event small{grid-column:1/-1}.event time{grid-column:2}summary{gap:6px;padding:9px}header{flex-wrap:wrap}}
-.panels{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin-top:14px}
-.panels article{min-width:0}h2{font-size:16px;color:#182c42;margin:0 0 10px}
-.bars{display:flex;align-items:end;gap:8px;overflow:auto;height:125px}
-.bar{display:grid;justify-items:center;gap:4px;min-width:38px;flex:1;font-size:12px;text-decoration:none}
-.bar i{display:block;background:#8bb4dc;min-height:3px;border-radius:4px 4px 0 0;width:80%}
-.bar:last-child i,.bar:hover i{background:#007461}
-.line{display:flex;align-items:center;gap:10px;margin:8px 0;justify-content:space-between;font-size:13px}
-.line span{overflow-wrap:anywhere}.line strong{font-size:14px}.line progress{accent-color:#007461;width:24%}
-button{font:inherit;cursor:pointer;border:1px solid #b6c6db;background:#fff;color:#274367;border-radius:10px;padding:12px}
-button[aria-pressed=true]{background:#164465;color:white}nav{flex-wrap:wrap;gap:8px}nav input{min-width:160px}
-.event a{margin-left:10px;white-space:nowrap;font-weight:600}.event small{overflow-wrap:normal}
-.flaky{background:#fff1cf;color:#734200}
-:focus-visible{outline:3px solid #007461;outline-offset:-3px}
-.event small{color:#356875;font-variant-numeric:tabular-nums}
-.event span,summary div,header small{min-width:0;overflow-wrap:anywhere}
-@media(max-width:570px){.event small br{display:none}.event small{white-space:pre-wrap}.event span{padding-left:0!important}nav input{flex-basis:100%}}
-</style>
-<main><header><strong>ANT / API + WEB + DATABASE</strong><small>@runId · @date · Tổng thời gian @duration</small></header>
-<h1>Kết quả kiểm thử</h1>
-<section><article>Tổng số<strong>@total</strong></article><article class="PASS">Đạt<strong>@pass</strong></article>
-<article class="FAIL">Lỗi<strong>@fail</strong></article><article>Bỏ qua<strong>@skip</strong></article><article>Lượt chạy lại<strong>@retries</strong></article></section>
-<section class="panels">
-<article><h2>Tỷ lệ đạt qua các lần chạy</h2><div class="bars">@bars</div><small>Chọn cột để mở báo cáo cùng bộ test</small></article>
-<article><h2>Môi trường và nền tảng</h2>@groups</article>
-<article><h2>Lỗi cuối theo loại</h2>@errors<hr><small>Đạt sau khi chạy lại · @recovered case</small></article>
-</section>
-<nav><input aria-label="Tìm kiếm" placeholder="Tìm test, dữ liệu hoặc bước…" type="search">
-<select aria-label="Trạng thái"><option value="">Tất cả</option><option>PASS</option><option>FAIL</option><option>SKIP</option></select>
-<button id="retry" aria-pressed="false">Có retry</button><button id="flaky" aria-pressed="false">Đạt sau lỗi</button><button id="slow" aria-pressed="false">Chậm nhất trước</button></nav>
-<div id="cases">
-@cases
-</div>
-<p hidden>Không tìm thấy kết quả phù hợp.</p></main>
-<script>
-const query=document.querySelector('input'), statusFilter=document.querySelector('select');
-const retry=document.querySelector('#retry'), slow=document.querySelector('#slow'), cases=document.querySelector('#cases');
-const flaky=document.querySelector('#flaky');
-const rows=Array.from(cases.children);
-function filter(){
- let visible=0;
- for(const row of document.querySelectorAll('details')){
-   row.hidden=(flaky.ariaPressed==='true' && row.dataset.flaky!=='true') ||
-     (retry.ariaPressed==='true' && row.dataset.retry!=='true') ||
-     !!(statusFilter.value && row.dataset.status!==statusFilter.value) ||
-     !row.textContent.toLowerCase().includes(query.value.toLowerCase().trim());
-   if(!row.hidden)visible++;
- }
- document.querySelector('p').hidden=visible>0;
-}
-query.oninput=statusFilter.onchange=filter;
-for(const button of [retry,flaky]) button.onclick=()=>{button.ariaPressed=String(button.ariaPressed!=='true');filter()};
-slow.onclick=()=>{
- slow.ariaPressed=String(slow.ariaPressed!=='true');
- const ordered=slow.ariaPressed==='true'?[...rows].sort((a,b)=>Number(b.dataset.ms)-Number(a.dataset.ms)):rows;
- cases.append(...ordered);
-};
-</script></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Ant(i)Bug · Test Run Report</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --navy: #1a2638;
+      --ink: #222d3a;
+      --muted: #536172;
+      --paper: #f7f5ef;
+      --surface: #fff;
+      --rule: #dedfd9;
+      --pass: #196044;
+      --fail: #a02d3b;
+      --skip: #78540d;
+      --accent: #aa4d18;
+      --case-grid: minmax(0, 1fr) 128px 106px 96px 18px;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 15px/1.5 system-ui, sans-serif;
+    }
+    button, input, select { font: inherit; }
+    code, time, .run-id { font-variant-numeric: tabular-nums; }
+    code { font: .83rem/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+    a { color: #254e81; text-underline-offset: 3px; }
+    :focus-visible { outline: 3px solid #a34e21; outline-offset: 3px; }
+    h1, h2, h3, dl, figure { margin: 0; }
+    h2 { font-size: 1.05rem; letter-spacing: -.016em; }
+
+    .shell { width: min(1240px, calc(100% - 64px)); margin-inline: auto; }
+    .topbar { background: var(--navy); color: #fff; border-bottom: 3px solid #dd7938; }
+    .topbar .shell { min-height: 59px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .wordmark { color: #fff; font-size: 1.22rem; font-weight: 780; letter-spacing: -.04em; }
+    .wordmark span { color: #ffc194; }
+    .topbar a { font-size: .85rem; color: #fff5ec; }
+    .topbar a:focus-visible { outline-color: #ffc194; }
+    main { padding: 30px 0 56px; }
+    .run-heading { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+    h1 { font-size: clamp(1.9rem, 3.5vw, 2.8rem); line-height: 1.1; letter-spacing: -.045em; }
+    .run-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 9px 0 0; color: var(--muted); font-size: .84rem; }
+    .run-id { color: var(--navy); overflow-wrap: anywhere; }
+    .run-state { padding-top: 4px; }
+
+    .metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 22px 0 18px; }
+    .metric { display: grid; align-content: start; gap: 5px; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 15px; }
+    .metric dt { font-size: .8rem; font-weight: 630; color: var(--muted); }
+    .metric dd { margin: 0; font-size: 1.85rem; line-height: 1; font-weight: 750; font-variant-numeric: tabular-nums; }
+    .metric-pass dd { color: var(--pass); }
+    .metric-fail dd { color: var(--fail); }
+    .metric-skip dd { color: var(--skip); }
+    .metric-retry dd { color: var(--accent); }
+
+    .overview { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(280px, 1fr); gap: 16px; margin-bottom: 20px; align-items: start; }
+    .panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 11px; min-width: 0; }
+    .panel-heading { display: flex; align-items: center; justify-content: space-between; padding: 13px 15px; border-bottom: 1px solid var(--rule); gap: 12px; }
+    .panel-heading small { color: var(--muted); font-size: .77rem; }
+    .failure-panel { border-top: 3px solid #cd6a44; }
+    .failure-list { margin: 0; padding: 0; list-style: none; }
+    .failure-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(95px, auto) max-content; align-items: center; gap: 12px; padding: 11px 15px; }
+    .failure-list li + li { border-top: 1px solid var(--rule); }
+    .failure-list a { display: inline-block; font-weight: 730; overflow-wrap: anywhere; }
+    .failure-list span { display: block; margin-top: 2px; font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
+    .failure-list code { color: var(--fail); }
+    .empty-failure { padding: 15px; color: var(--pass); }
+    .context dl { padding: 10px 15px 9px; display: grid; gap: 5px; }
+    .context dl div { display: grid; grid-template-columns: 86px minmax(0, 1fr); gap: 8px; font-size: .81rem; }
+    .context dt { color: var(--muted); }
+    .context dd { margin: 0; overflow-wrap: anywhere; font-weight: 630; }
+    .groups { padding: 6px 15px 11px; font-size: .8rem; border-top: 1px solid var(--rule); }
+    .line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(45px, .6fr) auto; gap: 10px; align-items: center; margin-top: 5px; }
+    .line span { overflow-wrap: anywhere; color: var(--muted); }
+    .line progress { accent-color: var(--pass); width: 100%; height: 7px; }
+
+    .charts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 16px; margin-bottom: 20px; }
+    .chart-content { padding: 13px 15px; }
+    .outcome-strip { display: flex; gap: 2px; height: 22px; overflow: hidden; border-radius: 5px; }
+    .outcome-segment { flex-basis: 0; min-width: 0; }
+    .chart-first { --chart-color: #368469; }
+    .chart-recovered { --chart-color: #5679a4; }
+    .chart-fail { --chart-color: #ba5560; }
+    .chart-skip { --chart-color: #aa8435; }
+    .outcome-segment, .legend-swatch, .chart-fill { background: var(--chart-color); }
+    .outcome-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 11px; }
+    .legend-entry { display: flex; align-items: center; gap: 7px; text-align: left; }
+    .legend-entry > span:not(.legend-swatch) { flex: 1; overflow-wrap: anywhere; }
+    .legend-entry strong { font-variant-numeric: tabular-nums; }
+    .legend-entry:disabled { color: var(--muted); cursor: default; background: #f5f5f1; }
+    .legend-swatch { flex: 0 0 8px; height: 8px; border-radius: 2px; }
+    .chart-list { margin: 0; padding: 0; list-style: none; }
+    .chart-list li + li { margin-top: 6px; }
+    .chart-row { display: grid; width: 100%; gap: 3px; }
+    .timing-link { color: var(--ink); border-radius: 4px; text-decoration: none; }
+    .timing-link:hover .chart-label { text-decoration: underline; }
+    .chart-row-label { display: grid; grid-template-columns: minmax(0, 1fr) max-content max-content; gap: 7px; align-items: center; }
+    .chart-label { font-weight: 650; font-size: .8rem; overflow-wrap: anywhere; }
+    .chart-track { display: block; height: 5px; background: #eceeea; border-radius: 3px; overflow: hidden; }
+    .chart-fill { display: block; height: 100%; border-radius: inherit; }
+    .failure-chart { padding: 10px 15px; border-top: 1px solid var(--rule); }
+    .failure-chart h3 { margin-bottom: 7px; font-size: .88rem; }
+    .error-button { text-align: left; }
+    .error-button .chart-row-label { grid-template-columns: minmax(0, 1fr) max-content; }
+
+    .test-panel { scroll-margin-top: 12px; }
+    .filters { display: flex; flex-wrap: wrap; gap: 9px 10px; align-items: end; padding: 11px 15px 13px; }
+    .filters label { display: grid; gap: 4px; color: var(--muted); font-size: .75rem; font-weight: 650; }
+    .filters .search { flex: 1 1 185px; }
+    .filters input, .filters select, button {
+      min-width: 0;
+      min-height: 36px;
+      border: 1px solid #c9ccc6;
+      border-radius: 6px;
+      padding: 6px 9px;
+      background: var(--surface);
+      color: var(--ink);
+      font-size: .82rem;
+    }
+    .filters input { width: 100%; }
+    button { cursor: pointer; font-weight: 650; }
+    button:hover, summary:hover { background: #faf4eb; }
+    button[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: white; }
+
+    .table-heading, .case > summary { display: grid; grid-template-columns: var(--case-grid); align-items: center; }
+    .table-heading { padding: 7px 15px; background: #eef0ed; border-block: 1px solid var(--rule); color: var(--muted); font-size: .74rem; font-weight: 690; }
+    .table-heading span:nth-child(4) { text-align: right; margin-right: 10px; }
+    .case { scroll-margin-top: 10px; border-bottom: 1px solid var(--rule); }
+    .case:last-child { border-bottom: 0; }
+    .case > summary { padding: 10px 15px; cursor: pointer; list-style: none; min-height: 62px; gap: 0; }
+    .case > summary::-webkit-details-marker { display: none; }
+    .case[open] > summary { background: #fff8ef; }
+    .case > summary::after {
+      content: "";
+      width: 6px; height: 6px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+      transform: rotate(45deg); justify-self: end; margin: 0 3px 4px 0;
+    }
+    .case[open] > summary::after { transform: rotate(225deg); margin-bottom: 0; }
+    .case-name { min-width: 0; padding-right: 10px; overflow-wrap: anywhere; }
+    .case-name strong { display: block; font-size: .88rem; }
+    .case-name small { display: block; font-size: .75rem; color: var(--muted); }
+    .case-status { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; min-width: 0; }
+    .case-platform { font-size: .71rem; color: var(--muted); font-weight: 680; overflow-wrap: anywhere; }
+    .case > summary > time { margin-right: 10px; text-align: right; }
+    time { font-size: .8rem; color: var(--muted); white-space: nowrap; }
+    .badge { display: inline-block; padding: 2px 7px; font-size: .72rem; font-weight: 780; line-height: 1.45; border-radius: 5px; color: var(--navy); background: #eef0f4; }
+    .PASS { color: var(--pass); background: #e6f3e9; }
+    .FAIL, .TIMEOUT { color: var(--fail); background: #fae8eb; }
+    .SKIP { color: var(--skip); background: #f7eed6; }
+    .recovered { color: var(--accent); font-size: .71rem; font-weight: 680; }
+
+    .attempts { background: #faf9f5; padding: 10px 15px 12px; display: grid; gap: 9px; }
+    .attempt { min-width: 0; background: #fff; border: 1px solid var(--rule); border-radius: 8px; }
+    .attempt-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px; }
+    .attempt h3 { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; font-size: .85rem; }
+    .artifact-link { font-size: .77rem; font-weight: 650; }
+    .attempt-content { border-top: 1px solid var(--rule); }
+    .attempt-content:has(.capture) { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); align-items: start; }
+    .timeline { min-width: 0; }
+    .attempt-failure { padding: 8px 10px; background: #fff2f2; color: var(--fail); display: flex; gap: 8px; justify-content: space-between; align-items: baseline; flex-wrap: wrap; font-size: .81rem; overflow-wrap: anywhere; }
+    .event {
+      display: grid;
+      grid-template-columns: 70px minmax(0, 1fr) max-content 62px;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 10px;
+      border-top: 1px solid #eeefe9;
+      font-size: .8rem;
+    }
+    .event[data-outcome="FAIL"], .event[data-outcome="TIMEOUT"] { background: #fff9f8; }
+    .event-position, .event-position small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .event-position { font-size: .72rem; }
+    .event-position small { font-size: .67rem; font-weight: 660; }
+    .event-description { padding-inline-start: calc(var(--depth) * 9px); overflow-wrap: anywhere; }
+    .event-description code { font-size: .75rem; }
+    .event-description a { margin-inline-start: 5px; }
+    .event time { font-size: .73rem; text-align: right; }
+    .capture { margin: 9px; border: 1px solid var(--rule); border-radius: 7px; overflow: hidden; }
+    .capture a { display: block; }
+    .capture img { display: block; width: 100%; max-height: 245px; object-fit: contain; background: #f1f2ee; }
+    .capture figcaption { font-size: .71rem; color: var(--muted); padding: 5px 8px; }
+    #empty { margin: 0; padding: 15px; color: var(--muted); }
+
+    .history { margin-top: 16px; padding: 13px 15px; }
+    .bars { display: flex; align-items: end; gap: 8px; overflow: auto; min-height: 90px; }
+    .bar { display: grid; justify-items: center; min-width: 34px; gap: 3px; font-size: .75rem; text-decoration: none; }
+    .bar i { display: block; width: 80%; min-height: 3px; background: #9daec2; border-radius: 3px 3px 0 0; }
+    .bar:last-child i, .bar:hover i { background: #be6b36; }
+
+    @media (max-width: 900px) {
+      .shell { width: calc(100% - 32px); }
+      .overview { grid-template-columns: minmax(0, 1.4fr) minmax(230px, 1fr); }
+      .failure-list li { grid-template-columns: minmax(0, 1fr) max-content; gap: 4px 10px; }
+      .failure-list code { grid-column: 1; grid-row: 2; }
+      .failure-list time { grid-column: 2; grid-row: 1; }
+    }
+    @media (max-width: 620px) {
+      :root { --case-grid: minmax(0, 1fr) 65px 54px 14px; }
+      .shell { width: calc(100% - 22px); }
+      main { padding-top: 20px; }
+      .run-meta { flex-direction: column; gap: 3px; }
+      .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+      .metric { padding: 8px; }
+      .metric dd { font-size: 1.4rem; }
+      .metric dt { font-size: .72rem; }
+      .overview { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+      .charts { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+      .failure-list li, .panel-heading, .filters, .table-heading, .case > summary { padding-inline: 9px; }
+      .case-platform, .table-heading span:nth-child(3) { display: none; }
+      .case-name strong { font-size: .8rem; }
+      .case-status { display: grid; gap: 2px; justify-items: start; }
+      .case > summary > time { margin-right: 2px; font-size: .7rem; }
+      .table-heading span:nth-child(4) { margin-right: 2px; }
+      .attempts { padding: 6px; }
+      .attempt-header { align-items: start; }
+      .attempt-content:has(.capture) { display: block; }
+      .event { grid-template-columns: 52px minmax(0, 1fr) 46px; gap: 4px; padding-inline: 6px; }
+      .event .badge { grid-column: 3; justify-self: end; }
+      .event time { grid-column: 3; justify-self: end; }
+      .event-description { padding-inline-start: calc(var(--depth) * 2px); }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell">
+      <span class="wordmark">Ant<span>(i)</span>Bug</span>
+      <a href="#tests">Test Cases</a>
+    </div>
+  </header>
+  <main class="shell">
+    <header class="run-heading">
+      <div>
+        <h1>Test Run Report</h1>
+        <div class="run-meta">
+          <code class="run-id">{{runid}}</code>
+          <span>{{date}}</span>
+          <span>Total case duration · {{duration}}</span>
+          <span>Retries · {{retries}}</span>
+        </div>
+      </div>
+      <div class="run-state">{{state}}</div>
+    </header>
+    <dl class="metrics" aria-label="Run summary">
+      <div class="metric"><dt>Total cases</dt><dd data-count="total">{{total}}</dd></div>
+      <div class="metric metric-pass"><dt>Passed</dt><dd data-count="passed">{{passed}}</dd></div>
+      <div class="metric metric-fail"><dt>Failed</dt><dd data-count="failed">{{failed}}</dd></div>
+      <div class="metric metric-skip"><dt>Skipped</dt><dd data-count="skipped">{{skipped}}</dd></div>
+      <div class="metric metric-retry"><dt>Passed after retry</dt><dd data-count="recovered">{{recovered}}</dd></div>
+    </dl>
+
+    <div class="overview">
+      <section class="panel failure-panel" aria-labelledby="failure-heading">
+        <div class="panel-heading"><h2 id="failure-heading">Failures to Investigate</h2></div>
+        {{failures}}
+        <div class="failure-chart" id="failure-chart" hidden>
+          <h3 id="failure-type-heading">Failures by Type</h3>
+          <ul class="chart-list" id="failure-type-bars" aria-labelledby="failure-type-heading"></ul>
+        </div>
+      </section>
+      <section class="panel context" aria-labelledby="context-heading">
+        <div class="panel-heading"><h2 id="context-heading">Run Details</h2></div>
+        <dl>{{context}}</dl>
+        <div class="groups" aria-label="Pass counts by environment and platform">{{groups}}</div>
+      </section>
+    </div>
+
+    <div class="charts" id="charts" hidden>
+      <section class="panel" aria-labelledby="outcome-heading">
+        <div class="panel-heading"><h2 id="outcome-heading">Case Outcomes</h2></div>
+        <div class="chart-content">
+          <div id="outcome-strip" class="outcome-strip" aria-hidden="true"></div>
+          <div id="outcome-legend" class="outcome-legend" role="group" aria-label="Filter by case outcome"></div>
+        </div>
+      </section>
+      <section class="panel" aria-labelledby="slowest-heading">
+        <div class="panel-heading"><h2 id="slowest-heading">Slowest Cases</h2><small>Includes retries</small></div>
+        <div class="chart-content"><ol id="slowest-cases" class="chart-list"></ol></div>
+      </section>
+    </div>
+
+    <section class="panel test-panel" id="tests" aria-labelledby="case-heading">
+      <div class="panel-heading">
+        <h2 id="case-heading" tabindex="-1">Test Cases</h2>
+        <small id="match-count" aria-live="polite">{{total}} / {{total}} cases</small>
+      </div>
+      <div class="filters">
+        <label class="search">Search<input id="query" type="search" placeholder="Test, step, or error"></label>
+        <label>Status<select id="status"><option value="">All statuses</option><option>PASS</option><option value="FIRST_PASS">Passed first try</option><option>FAIL</option><option>SKIP</option></select></label>
+        <label>Platform<select id="platform"><option value="">All platforms</option></select></label>
+        <label id="failure-type-filter" hidden>Failure type<select id="error-type"><option value="">All types</option></select></label>
+        <button id="retry" type="button" aria-pressed="false">Retried</button>
+        <button id="flaky" type="button" aria-pressed="false">Passed after retry</button>
+        <button id="slow" type="button" aria-pressed="false">Slowest first</button>
+      </div>
+      <div class="table-heading" aria-hidden="true"><span>Test case</span><span>Status</span><span>Platform</span><span>Duration</span><span></span></div>
+      <div id="cases">{{cases}}</div>
+      <p id="empty" hidden>No matching test cases.</p>
+    </section>
+    {{history}}
+  </main>
+  <script>
+    const query = document.getElementById('query');
+    const status = document.getElementById('status');
+    const platform = document.getElementById('platform');
+    const errorType = document.getElementById('error-type');
+    const retry = document.getElementById('retry');
+    const recovered = document.getElementById('flaky');
+    const slow = document.getElementById('slow');
+    const cases = document.getElementById('cases');
+    const empty = document.getElementById('empty');
+    const matchCount = document.getElementById('match-count');
+    const rows = Array.from(cases.children);
+    const outcomes = [
+      {id: 'FIRST_PASS', label: 'Passed first try', color: 'chart-first'},
+      {id: 'RECOVERED', label: 'Passed after retry', color: 'chart-recovered'},
+      {id: 'FAIL', label: 'Failed', color: 'chart-fail'},
+      {id: 'SKIP', label: 'Skipped', color: 'chart-skip'}
+    ];
+    const secondsFormat = new Intl.NumberFormat('en', {maximumFractionDigits: 2});
+
+    const platforms = new Set(rows.map(row => row.dataset.platform).filter(Boolean));
+    for (const name of Array.from(platforms).sort()) platform.add(new Option(name, name));
+    platform.disabled = platforms.size === 0;
+
+    function outcomeOf(row) {
+      if (row.dataset.status === 'PASS') return row.dataset.flaky === 'true' ? 'RECOVERED' : 'FIRST_PASS';
+      return row.dataset.status === 'SKIP' ? 'SKIP' : 'FAIL';
+    }
+    function matchesStatus(row) {
+      return status.value === '' || (status.value === 'FIRST_PASS'
+          ? outcomeOf(row) === 'FIRST_PASS'
+          : row.dataset.status === status.value);
+    }
+    function filter() {
+      const needle = query.value.trim().toLowerCase();
+      let visible = 0;
+      for (const row of rows) {
+        row.hidden = !matchesStatus(row) ||
+            (platform.value !== '' && platform.value !== row.dataset.platform) ||
+            (errorType.value !== '' && errorType.value !== row.dataset.error) ||
+            (retry.ariaPressed === 'true' && row.dataset.retry !== 'true') ||
+            (recovered.ariaPressed === 'true' && row.dataset.flaky !== 'true') ||
+            !(row.dataset.name + ' ' + row.textContent).toLowerCase().includes(needle);
+        if (!row.hidden) visible++;
+      }
+      empty.hidden = visible > 0;
+      matchCount.textContent = visible + ' / ' + rows.length + ' cases';
+    }
+    filter();
+    query.addEventListener('input', filter);
+    status.addEventListener('change', filter);
+    platform.addEventListener('change', filter);
+    errorType.addEventListener('change', filter);
+    for (const button of [retry, recovered]) {
+      button.addEventListener('click', () => {
+        button.ariaPressed = String(button.ariaPressed !== 'true');
+        filter();
+      });
+    }
+    slow.addEventListener('click', () => {
+      slow.ariaPressed = String(slow.ariaPressed !== 'true');
+      const ordered = slow.ariaPressed === 'true'
+          ? [...rows].sort((a, b) => Number(b.dataset.ms) - Number(a.dataset.ms))
+          : rows;
+      cases.append(...ordered);
+    });
+    for (const button of document.querySelectorAll('.timeline-toggle')) {
+      button.addEventListener('click', () => {
+        const timeline = document.getElementById(button.getAttribute('aria-controls'));
+        timeline.hidden = !timeline.hidden;
+        button.setAttribute('aria-expanded', String(!timeline.hidden));
+        button.textContent = timeline.hidden ? 'Show timeline' : 'Hide timeline';
+      });
+    }
+    function clearFilters() {
+      query.value = status.value = platform.value = errorType.value = '';
+      retry.ariaPressed = recovered.ariaPressed = 'false';
+    }
+    function filterFromChart(selectedStatus, selectedType = '') {
+      clearFilters();
+      status.value = selectedStatus === 'RECOVERED' ? 'PASS' : selectedStatus;
+      recovered.ariaPressed = String(selectedStatus === 'RECOVERED');
+      errorType.value = selectedType;
+      filter();
+      const heading = document.getElementById('case-heading');
+      heading.scrollIntoView({block: 'start'});
+      heading.focus({preventScroll: true});
+    }
+    function openCase(row) {
+      if (row.hidden) {
+        clearFilters();
+        filter();
+      }
+      row.open = true;
+      row.scrollIntoView({block: 'start'});
+      row.querySelector('summary').focus({preventScroll: true});
+    }
+
+    function element(tag, className = '', content = '') {
+      const node = document.createElement(tag);
+      node.className = className;
+      node.textContent = content;
+      return node;
+    }
+    function chartBar(value, maximum, color) {
+      const track = element('span', 'chart-track');
+      const fill = element('span', 'chart-fill ' + color);
+      fill.style.width = (value * 100 / maximum) + '%';
+      track.setAttribute('aria-hidden', 'true');
+      track.append(fill);
+      return track;
+    }
+    function renderOutcomes() {
+      const counts = new Map(outcomes.map(outcome => [outcome.id, 0]));
+      for (const row of rows) {
+        const outcome = outcomeOf(row);
+        counts.set(outcome, counts.get(outcome) + 1);
+      }
+      const strip = document.getElementById('outcome-strip');
+      const legend = document.getElementById('outcome-legend');
+      for (const {id, label, color} of outcomes) {
+        const count = counts.get(id);
+        if (count > 0) {
+          const segment = element('span', 'outcome-segment ' + color);
+          segment.style.flexGrow = String(count);
+          strip.append(segment);
+        }
+        const button = element('button', 'legend-entry');
+        button.type = 'button';
+        button.disabled = count === 0;
+        button.dataset.outcome = id;
+        button.title = label + ' · ' + Math.round(count * 100 / rows.length) + '%';
+        button.setAttribute('aria-label', label + ', ' + count + (count === 1 ? ' case' : ' cases'));
+        const swatch = element('span', 'legend-swatch ' + color);
+        swatch.setAttribute('aria-hidden', 'true');
+        button.append(swatch, element('span', '', label), element('strong', '', String(count)));
+        button.addEventListener('click', () => filterFromChart(id));
+        legend.append(button);
+      }
+    }
+    function renderSlowestCases() {
+      const ordered = [...rows].sort((a, b) => Number(b.dataset.ms) - Number(a.dataset.ms)).slice(0, 5);
+      const maximum = Math.max(1, Number(ordered[0].dataset.ms));
+      const chart = document.getElementById('slowest-cases');
+      for (const row of ordered) {
+        const duration = Number(row.dataset.ms);
+        const tone = outcomes.find(outcome => outcome.id === outcomeOf(row));
+        const link = element('a', 'chart-row timing-link case-link');
+        link.href = '#' + row.id;
+        const label = element('span', 'chart-row-label');
+        const time = element('time', '', duration >= 1000 ? secondsFormat.format(duration / 1000) + ' s' : duration + ' ms');
+        time.title = duration + ' ms';
+        label.append(element('span', 'chart-label', row.querySelector('.case-name strong').textContent),
+            element('span', 'badge ' + row.dataset.status, row.dataset.status), time);
+        link.append(label, chartBar(duration, maximum, tone.color));
+        const item = element('li');
+        item.append(link);
+        chart.append(item);
+      }
+    }
+    function renderFailureTypes() {
+      const groups = new Map();
+      for (const row of rows.filter(row => row.dataset.error)) {
+        const type = row.dataset.error;
+        groups.set(type, (groups.get(type) ?? 0) + 1);
+      }
+      if (groups.size < 2) return;
+      const chart = document.getElementById('failure-type-bars');
+      const ordered = [...groups].sort(([left, leftCount], [right, rightCount]) =>
+          rightCount - leftCount || left.localeCompare(right));
+      const maximum = ordered[0][1];
+      for (const [type, count] of ordered) {
+        const button = element('button', 'chart-row error-button');
+        button.type = 'button';
+        const label = element('span', 'chart-row-label');
+        label.append(element('span', 'chart-label', type), element('strong', '', String(count)));
+        button.append(label, chartBar(count, maximum, 'chart-fail'));
+        button.addEventListener('click', () => filterFromChart('FAIL', type));
+        const item = element('li');
+        item.append(button);
+        chart.append(item);
+        errorType.add(new Option(type, type));
+      }
+      document.getElementById('failure-chart').hidden = false;
+      document.getElementById('failure-type-filter').hidden = false;
+    }
+    if (rows.length > 0) {
+      renderOutcomes();
+      renderSlowestCases();
+      renderFailureTypes();
+      document.getElementById('charts').hidden = false;
+    }
+    for (const link of document.querySelectorAll('.case-link')) {
+      link.addEventListener('click', event => {
+        event.preventDefault();
+        openCase(document.getElementById(link.hash.slice(1)));
+      });
+    }
+    const destination = rows.find(row => '#' + row.id === window.location.hash);
+    if (destination) openCase(destination);
+  </script>
+</body>
+</html>
