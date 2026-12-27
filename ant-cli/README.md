@@ -58,7 +58,7 @@ mvn -B -ntp -f ant-reactor.xml -DskipTests install
 sh ci/agent-demo.sh
 ```
 
-The demo runs two cases against the local orders fixture. One creates an order through the API, confirms it in the browser, and verifies the database and API state. The other verifies the unauthenticated response and the API-only order flow. Open the HTML dashboard path printed by the script. Each run retains its JSON at `target/ant-agent-demo-*/result.json` and packages the dashboard alongside it. The GitHub Actions workflow runs this same script and retains the synthetic demo bundle.
+The demo runs two cases against the local orders fixture. One creates an order through the API, confirms it in the browser, and verifies the database and API state. The other verifies the unauthenticated response and the API-only order flow. Each run retains its CLI JSON and prints the path to `target/ant-agent-demo-*/ant-report.zip`. Extract the ZIP and open `index.html`. The GitHub Actions workflow runs the same script and publishes `ant-report.zip` under **Artifacts**.
 
 ## Package and verify a release
 

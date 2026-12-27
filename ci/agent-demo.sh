@@ -33,8 +33,11 @@ if run and run["report"]:
     report = Path("ant-web", *relative.parts)
     if not report.is_file():
         raise SystemExit("Ant dashboard is missing")
-    shutil.copytree(report.parent, (bundle / relative).parent)
-    print(f"Ant dashboard: {bundle / relative}")
+    archive = report.parent.parent / "ant-report.zip"
+    if not archive.is_file():
+        raise SystemExit("Ant report ZIP is missing")
+    shutil.copyfile(archive, bundle / archive.name)
+    print(f"Ant report: {bundle / archive.name} (extract and open index.html)")
 
 if result["schemaVersion"] != 1 or exit_code != 0 or result["mavenExitCode"] != 0 or not run or not run["report"]:
     raise SystemExit("Ant demo failed or produced no dashboard")

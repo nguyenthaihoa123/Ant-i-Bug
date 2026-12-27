@@ -13,17 +13,25 @@ import java.util.*;
 /** One HTML file per JUnit root. Only event metadata and artifact links enter the report. */
 public final class AntReport implements AutoCloseable {
     private final Path directory;
+    private final boolean portableAssets;
+    private final Map<Path, Path> assets = new LinkedHashMap<>();
     private record CaseKey(String id, String environment, String platform) {}
     private final Instant started = Instant.now();
     private final Map<CaseKey, List<Run>> cases = new LinkedHashMap<>();
 
     public AntReport(String directory) {
+        this(directory, false);
+    }
+
+    /** Keep linked captures inside the report directory when exporting a single run. */
+    public AntReport(String directory, boolean portableAssets) {
         if (directory.isBlank()) throw new IllegalArgumentException("Empty ant.report.directory");
         try {
             this.directory = Path.of(directory).toAbsolutePath().normalize();
         } catch (java.nio.file.InvalidPathException invalid) {
             throw new IllegalArgumentException("Invalid ant.report.directory");
         }
+        this.portableAssets = portableAssets;
     }
 
     public synchronized Run begin(String id, String suite, String name, String environment, String row, int attempt) {
@@ -76,8 +84,9 @@ public final class AntReport implements AutoCloseable {
                 .replace("\"", "&quot;").replace("'", "&#39;");
     }
 
-    private String link(Path path, String label) {
+    private String link(Path path, String label) throws IOException {
         if (!Files.isRegularFile(path)) return "";
+        if (portableAssets) path = copyAsset(path.toAbsolutePath().normalize());
         String href;
         try {
             href = directory.relativize(path.toAbsolutePath()).toString().replace('\\', '/')
@@ -86,6 +95,16 @@ public final class AntReport implements AutoCloseable {
             href = path.toUri().toASCIIString();
         }
         return "<a href='" + escape(href) + "'>" + label + " ↗</a>";
+    }
+
+    private Path copyAsset(Path source) throws IOException {
+        Path existing = assets.get(source);
+        if (existing != null) return existing;
+        Path assetDirectory = Files.createDirectories(directory.resolve("assets"));
+        Path copy = assetDirectory.resolve((assets.size() + 1) + "-" + source.getFileName());
+        Files.copy(source, copy);
+        assets.put(source, copy);
+        return copy;
     }
 
     private static String badge(String status) {
@@ -182,7 +201,7 @@ public final class AntReport implements AutoCloseable {
         errors.forEach((label, count) -> failures.append("<div class='line'><span>").append(escape(label))
                 .append("</span><b class='FAIL'>").append(count).append("</b></div>"));
         Path output = Files.createTempFile(directory, "run-", ".html");
-        String bars = ReportHistory.chart(directory, output, keys, passed);
+        String bars = ReportHistory.chart(directory, output, keys, passed, portableAssets);
         String html = template.replace("@total", "" + cases.size()).replace("@pass", "" + passed)
                 .replace("@recovered", "" + recovered).replace("@bars", bars)
                 .replace("@errors", failures.isEmpty() ? "Không có case lỗi" : failures)

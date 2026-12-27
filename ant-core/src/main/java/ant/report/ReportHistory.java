@@ -15,7 +15,13 @@ final class ReportHistory {
 
     private ReportHistory() {}
 
-    static String chart(Path directory, Path output, List<String> keys, int passed) throws IOException {
+    static String chart(Path directory, Path output, List<String> keys, int passed, boolean singleRun) throws IOException {
+        long now = System.currentTimeMillis();
+        if (singleRun) {
+            var current = new StringBuilder();
+            bar(current, "index.html", passed, keys.size(), now);
+            return current.toString();
+        }
         Collections.sort(keys);
         String group = UUID.nameUUIDFromBytes(String.join("\n", keys)
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
@@ -38,7 +44,6 @@ final class ReportHistory {
                 }
             }
         }
-        long now = System.currentTimeMillis();
         bar(chart, output.getFileName().toString(), passed, keys.size(), now);
         Files.writeString(folder.resolve(now + "-" + output.getFileName().toString().replace(".html", ".count")),
                 Integer.toString(passed));

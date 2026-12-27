@@ -24,7 +24,7 @@ Install JDK 21 and Maven 3.9.9. From the source checkout, enter `quickstart/ai` 
 java -jar .ant/ant-cli.jar test . --json
 ```
 
-The test checks that a known order returns HTTP 200 and displays `READY` in Chromium. Open the path in the JSON field `run.report` to see the HTML dashboard. The [Quickstart guide](quickstart/ai/README.md) explains how to add another scenario.
+The test checks that a known order returns HTTP 200 and displays `READY` in Chromium. Extract `ant-report.zip` from the run directory and open `index.html` to see the dashboard. You can also download `ant-report.zip` directly from a Quickstart run under **Actions → Artifacts**. The [Quickstart guide](quickstart/ai/README.md) explains how to find the ZIP and add another scenario.
 
 ## Brand assets
 

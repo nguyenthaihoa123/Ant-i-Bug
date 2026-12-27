@@ -48,9 +48,10 @@ public final class AntWebExtension implements BeforeEachCallback, AfterEachCallb
         AntCore scope = AntCore.start(testName(context) + "-" + platform, settings);
         context.getStore(STORE).put(AntCore.class, scope);
         if (settings.getBoolean("ant.report.enabled", true)) {
+            var runReport = context.getConfigurationParameter(AntRunner.REPORT);
             var report = context.getRoot().getStore(STORE).getOrComputeIfAbsent(AntReport.class,
-                    key -> new AntReport(context.getConfigurationParameter(AntRunner.REPORT)
-                            .orElse(settings.getString("ant.report.directory", "target/ant-report"))), AntReport.class);
+                    key -> new AntReport(runReport.orElse(settings.getString("ant.report.directory", "target/ant-report")),
+                            runReport.isPresent()), AntReport.class);
             String id = attempt == null ? context.getUniqueId()
                     : context.getParent().orElseThrow().getUniqueId() + "/" + attempt.row.index();
             var run = report.begin(id + "/" + platform, testClass.getName(), testName(context), settings.environment(), platform,

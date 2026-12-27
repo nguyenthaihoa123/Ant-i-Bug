@@ -25,11 +25,9 @@ jobs:
           python3 verify-result.py
       - name: Retain the local fixture report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
-          name: ant-quickstart-results
-          path: |
-            quickstart-result.json
-            target/ant-runs/
+          path: target/ant-runs/shard-1-of-1/run-*/ant-report.zip
+          archive: false
           if-no-files-found: ignore
           retention-days: 7

@@ -46,7 +46,9 @@ Setup uses a project-local Maven repository under `.ant/repository` and stages t
 java -jar .ant/ant-cli.jar test . --json
 ```
 
-The known-order case checks HTTP 200, then looks up the same order in Chromium and verifies that the page shows `READY`. Expect `started=1`, `passed=1`, and `failures=0` in the JSON counts. Open the project-relative path in `run.report` to view the Ant HTML dashboard. To save the JSON, redirect stdout to a file and keep stderr visible for diagnostics.
+The known-order case checks HTTP 200, then looks up the same order in Chromium and verifies that the page shows `READY`. Expect `started=1`, `passed=1`, and `failures=0` in the JSON counts. Ant prints the path to `ant-report.zip` on stderr. Extract it and open `index.html` at the root in a browser. The ZIP includes `result.json` and any captures linked from the dashboard. The dashboard works offline.
+
+For automation, `run.report` in the CLI output still points to the project's HTML report. To save the CLI JSON separately, redirect stdout to a file and keep stderr visible for diagnostics.
 
 ## Add a case with an AI agent
 
@@ -58,8 +60,8 @@ The [orders contract](REQUIREMENT.md) defines both scenarios. Inspect the result
 
 ## Run in GitHub Actions
 
-The workflow builds the CLI and Ant modules from the same source commit. It runs the starter from source, then checks the published ZIP by downloading and running it on Windows and Linux. The run's `ant-quickstart-results` artifact contains the source-run JSON and dashboard.
+The repository workflow builds the CLI and Ant modules from the same source commit. It runs the starter from source, then checks the starter ZIP by downloading and running it on Windows and Linux. In **Artifacts**, `ant-report.zip` is the source-run report. The platform jobs publish `ant-report-Windows.zip` and `ant-report-Linux.zip`.
 
-For a standalone starter repository, put the extracted files at the repo root, including `.github`, `.agents`, `.mvn`, and `.ant-bundle`. The workflow runs the local fixture on Chromium and attaches `quickstart-result.json` and the dashboard as the `ant-quickstart-results` artifact. After downloading it, open the `run.report` path under the artifact root.
+For a standalone starter repository, put the extracted files at the repo root, including `.github`, `.agents`, `.mvn`, and `.ant-bundle`. The workflow runs the local fixture on Chromium and uploads `ant-report.zip`. Extract the report ZIP once and open `index.html`.
 
 This starter bundles a CLI and runner built together with JSON support. Its preview is distributed separately from the existing Ant Framework 1.0.0 release.

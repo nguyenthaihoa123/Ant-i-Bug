@@ -1,6 +1,7 @@
 package ant.junit;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.platform.engine.FilterResult;
 import org.junit.platform.engine.TestExecutionResult;
@@ -18,6 +19,8 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListSet;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /** Explicit Surefire entry point. Subclass as AntExecution in the consuming test module. */
 public abstract class AntRunner {
@@ -58,11 +61,9 @@ public abstract class AntRunner {
         }
         var failures = new Failures();
         String resultFile = System.getenv("ANT_CLI_RESULT_FILE");
-        var machineResults = resultFile == null ? null : new MachineResults(failures);
+        var machineResults = new MachineResults(failures);
         var summary = new SummaryGeneratingListener();
-        var listeners = new ArrayList<TestExecutionListener>(List.of(summary, failures));
-        if (machineResults != null) listeners.add(machineResults);
-        LauncherFactory.create().execute(request.build(), listeners.toArray(TestExecutionListener[]::new));
+        LauncherFactory.create().execute(request.build(), summary, failures, machineResults);
         var results = summary.getSummary();
         String counts = "started=" + results.getTestsStartedCount() + " passed=" + results.getTestsSucceededCount()
                 + " aborted=" + results.getTestsAbortedCount() + " skipped=" + results.getTestsSkippedCount()
@@ -70,15 +71,20 @@ public abstract class AntRunner {
         System.out.println("[AntRunner] " + output + " " + counts);
         Files.writeString(output.resolve("summary.txt"), counts + System.lineSeparator());
         Files.write(output.resolve("failed.txt"), failures.failed);
-        if (machineResults != null) {
-            var report = output.resolve("report").resolve("index.html");
-            var run = new RunResult(
-                    output.getFileName().toString(), options.folder(),
-                    results.getTestsStartedCount(), results.getTestsSucceededCount(),
-                    results.getTestsAbortedCount(), results.getTestsSkippedCount(), results.getTotalFailureCount(),
-                    Files.isRegularFile(report) ? report.toString().replace('\\', '/') : null,
-                    List.copyOf(machineResults.cases.values()));
-            new ObjectMapper().writeValue(Path.of(resultFile).toFile(), run);
+        var report = output.resolve("report/index.html");
+        var run = new RunResult(
+                output.getFileName().toString(), options.folder(),
+                results.getTestsStartedCount(), results.getTestsSucceededCount(),
+                results.getTestsAbortedCount(), results.getTestsSkippedCount(), results.getTotalFailureCount(),
+                Files.isRegularFile(report) ? report.toString().replace('\\', '/') : null,
+                List.copyOf(machineResults.cases.values()));
+        var mapper = new ObjectMapper();
+        if (resultFile != null) mapper.writeValue(Path.of(resultFile).toFile(), run);
+        if (run.report() != null) {
+            var portableRun = mapper.<ObjectNode>valueToTree(run);
+            portableRun.put("report", "index.html");
+            var portableResult = mapper.createObjectNode().put("schemaVersion", 1).set("run", portableRun);
+            writeReportZip(output, report, mapper.writeValueAsBytes(portableResult));
         }
         if (results.getTestsStartedCount() == 0 && results.getTotalFailureCount() == 0) {
             if (!options.allowEmpty()) throw new AssertionError("No tests selected. Check suite, tags, shard and rerun");
@@ -87,6 +93,36 @@ public abstract class AntRunner {
         Files.write(latest, failures.failed);
         if (results.getTotalFailureCount() != 0) {
             throw new AssertionError("Ant run failed. See " + output + " and failed.txt");
+        }
+    }
+
+    private static void writeReportZip(Path output, Path report, byte[] result) throws IOException {
+        Path archive = output.resolve("ant-report.zip");
+        Path temporary = Files.createTempFile(output, ".ant-report-", ".tmp");
+        try {
+            try (var zip = new ZipOutputStream(Files.newOutputStream(temporary))) {
+                zip.putNextEntry(new ZipEntry("index.html"));
+                Files.copy(report, zip);
+                zip.closeEntry();
+                zip.putNextEntry(new ZipEntry("result.json"));
+                zip.write(result);
+                zip.closeEntry();
+
+                Path assets = report.resolveSibling("assets");
+                if (Files.isDirectory(assets)) {
+                    try (var files = Files.list(assets)) {
+                        for (Path file : files.sorted().toList()) {
+                            zip.putNextEntry(new ZipEntry("assets/" + file.getFileName()));
+                            Files.copy(file, zip);
+                            zip.closeEntry();
+                        }
+                    }
+                }
+            }
+            Files.move(temporary, archive);
+            System.out.println("[AntReport] ZIP: " + archive);
+        } finally {
+            Files.deleteIfExists(temporary);
         }
     }
 

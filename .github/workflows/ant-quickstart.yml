@@ -56,38 +56,20 @@ jobs:
       - name: Retain the local fixture report
         id: upload-source-report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
-          name: ant-quickstart-results
-          path: |
-            quickstart/ai/quickstart-result.json
-            quickstart/ai/target/ant-runs/
+          path: quickstart/ai/target/ant-runs/shard-1-of-1/run-*/ant-report.zip
+          archive: false
           if-no-files-found: ignore
           retention-days: 7
       - name: Download the uploaded report
         uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ steps.upload-source-report.outputs.artifact-id }}
-          path: ${{ runner.temp }}/ant-quickstart-results
+          path: ${{ runner.temp }}/ant-quickstart-report
+          skip-decompress: true
       - name: Verify JSON and dashboard from the downloaded artifact
-        run: |
-          cd "$RUNNER_TEMP/ant-quickstart-results"
-          GITHUB_STEP_SUMMARY= python3 "$GITHUB_WORKSPACE/quickstart/ai/verify-result.py"
-          python3 - <<'PY'
-          import json
-          import re
-          from pathlib import Path
-
-          result = json.loads(Path("quickstart-result.json").read_text(encoding="utf-8"))
-          run = result["run"]
-          dashboard = Path(run["report"]).read_text(encoding="utf-8")
-          statuses = re.findall(r"<details\b[^>]*\bdata-status=['\"]([^'\"]+)['\"]", dashboard)
-          if statuses != ["PASS"] * run["passed"] or "OrderLookupTest-showsReadyForKnownOrder-" not in dashboard:
-              raise SystemExit("Downloaded Ant dashboard does not match the passing JSON result")
-          summary = f"Downloaded artifact verified: JSON schema {result['schemaVersion']}, HTML dashboard {len(statuses)}/{run['started']} PASS."
-          print(summary)
-          PY
-          echo 'Verified `quickstart-result.json` and the matching HTML dashboard after downloading `ant-quickstart-results`.' >> "$GITHUB_STEP_SUMMARY"
+        run: python3 verify-result.py --archive "$RUNNER_TEMP/ant-quickstart-report/ant-report.zip"
       - name: Package the standalone Quickstart ZIP
         if: github.event_name != 'pull_request'
         run: python3 ../package-ai.py --repository .ant/repository --output "$RUNNER_TEMP/Ant-Quickstart-for-AI.zip"
@@ -106,6 +88,7 @@ jobs:
           QUICKSTART_URL: ${{ steps.upload-quickstart.outputs.artifact-url }}
           QUICKSTART_SHA256: ${{ steps.upload-quickstart.outputs.artifact-digest }}
         run: |
+          # shellcheck disable=SC2016
           printf '\n[Download Ant-Quickstart-for-AI.zip](%s)\n\nSHA-256 `%s`\n' \
             "$QUICKSTART_URL" "$QUICKSTART_SHA256" >> "$GITHUB_STEP_SUMMARY"
 
@@ -164,12 +147,22 @@ jobs:
         working-directory: ${{ runner.temp }}/ant-quickstart-extracted/ant-ai-quickstart
         run: |
           java -jar .ant/ant-cli.jar test . --json > quickstart-result.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $testExit = $LASTEXITCODE
+          $result = Get-Content -Raw -LiteralPath quickstart-result.json | ConvertFrom-Json
+          $archive = Join-Path $env:RUNNER_TEMP "ant-report-$env:RUNNER_OS.zip"
+          if ($result.run.report) {
+            $runDirectory = Split-Path -Parent (Split-Path -Parent $result.run.report)
+            Copy-Item -LiteralPath (Join-Path $runDirectory 'ant-report.zip') -Destination $archive
+          }
+          if ($testExit -ne 0) { exit $testExit }
           python verify-result.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $result = Get-Content -Raw -LiteralPath quickstart-result.json | ConvertFrom-Json
+          python verify-result.py --archive $archive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($result.run.started -ne 1) { throw 'Expected exactly one passing Quickstart case' }
-          $report = (Resolve-Path -LiteralPath $result.run.report).Path
+          $reportDirectory = Join-Path $env:RUNNER_TEMP 'ant-report-extracted'
+          Expand-Archive -LiteralPath $archive -DestinationPath $reportDirectory
+          $report = Join-Path $reportDirectory 'index.html'
           $url = [Uri]::new($report).AbsoluteUri
           mvn -B -ntp org.codehaus.mojo:exec-maven-plugin:3.8.0:java `
             '-Dexec.mainClass=com.microsoft.playwright.CLI' '-Dexec.classpathScope=test' `
@@ -177,12 +170,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Write-Output "Opened the dashboard for $($result.run.cases[0].id) in Chromium"
       - name: Retain the downloaded ZIP test evidence
-        uses: actions/upload-artifact@v6
+        if: always()
+        uses: actions/upload-artifact@v7
         with:
-          name: ant-quickstart-zip-results-${{ runner.os }}
-          path: |
-            ${{ runner.temp }}/ant-quickstart-extracted/ant-ai-quickstart/quickstart-result.json
-            ${{ runner.temp }}/ant-quickstart-extracted/ant-ai-quickstart/target/ant-runs/
-            ${{ runner.temp }}/ant-quickstart-extracted/ant-ai-quickstart/dashboard-preview.png
-          if-no-files-found: error
+          path: ${{ runner.temp }}/ant-report-${{ runner.os }}.zip
+          archive: false
+          if-no-files-found: ignore
           retention-days: 7
