@@ -9,6 +9,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -93,6 +95,59 @@ class ReportMergerTest {
         write(input.resolve("unsafe.zip"), result("run", 1, 2, 2, "b", "PASS", "main"), "assets/../unsafe.txt");
         assertThrows(IOException.class, () -> ReportMerger.merge(input, output));
         assertFalse(Files.exists(output));
+    }
+
+    @Test void keepsExpiredEvidenceWithinThirtyDaysAndComparesMatchingWorkflows() throws IOException {
+        Path input = Files.createDirectory(temp.resolve("history-input"));
+        Path context = temp.resolve("collection.json");
+        write(input.resolve("old.zip"), result("101.1", 1, 1, 1, "a", "PASS", "main"), null);
+        write(input.resolve("failure.zip"), result("102.1", 3, 1, 2, "a", "FAIL", "main"), null);
+        Files.copy(input.resolve("failure.zip"), input.resolve("duplicate.zip"));
+        var older = source("Ant verification", 101, 1, 1, "old.zip");
+        var failure = source("Ant verification", 102, 3, 2, "failure.zip");
+        JSON.writeValue(context.toFile(), new CiReportHistory.Context(1, "orders", "main",
+                "2026-12-04T00:00:00Z", List.of(older, failure), null));
+        Path first = temp.resolve("first.zip");
+        ReportMerger.merge(input, first, context);
+        CiReportHistory.Snapshot previous;
+        try (var archive = new ZipFile(first.toFile())) {
+            previous = JSON.readValue(archive.getInputStream(archive.getEntry("history.json")),
+                    CiReportHistory.Snapshot.class);
+            var result = JSON.readTree(archive.getInputStream(archive.getEntry("global-result.json")));
+            assertEquals(1, result.path("duplicateArchives").asInt());
+            assertEquals("NEW", result.at("/history/runs/1/cases/0/change").asText());
+        }
+
+        Path current = Files.createDirectory(temp.resolve("history-current"));
+        write(current.resolve("fix.zip"), result("103.1", 4, 1, 1, "a", "PASS", "main"), null);
+        write(current.resolve("quickstart.zip"), result("104.1", 5, 1, 1, "a", "FAIL", "main"), null);
+        var fix = source("Ant verification", 103, 4, 1, "fix.zip");
+        var other = source("Ant Quickstart", 104, 5, 1, "quickstart.zip");
+        var unavailable = source("Ant Quickstart", 105, 6, 1, null);
+        JSON.writeValue(context.toFile(), new CiReportHistory.Context(1, "orders", "main",
+                "2027-01-02T00:00:00Z", List.of(fix, other, unavailable, fix), previous));
+        assertThrows(IOException.class, () -> ReportMerger.merge(current, temp.resolve("repeat.zip"), context));
+        JSON.writeValue(context.toFile(), new CiReportHistory.Context(1, "orders", "main",
+                "2027-01-02T00:00:00Z", List.of(fix, other, unavailable), previous));
+        Path second = temp.resolve("second.zip");
+        ReportMerger.merge(current, second, context);
+        try (var archive = new ZipFile(second.toFile())) {
+            var rows = JSON.readTree(archive.getInputStream(archive.getEntry("global-result.json"))).at("/history/runs");
+            assertEquals(4, rows.size());
+            assertEquals("INCOMPLETE", rows.at("/0/status").asText());
+            assertEquals(2, rows.at("/0/missingShards/0").asInt());
+            assertTrue(rows.at("/0/shards/0/report").isNull());
+            assertEquals(1, rows.at("/0/totals/failed").asInt());
+            assertEquals("FIXED", rows.at("/1/cases/0/change").asText());
+            assertEquals("FIRST_OBSERVED", rows.at("/2/cases/0/change").asText());
+            assertEquals("UNAVAILABLE", rows.at("/3/status").asText());
+        }
+    }
+
+    private static CiReportHistory.Input source(String workflow, long id, int day, int expected, String file) {
+        var source = new CiReportHistory.Source(new CiReportHistory.RunKey(workflow, id, 1), "main", "commit-" + day,
+                "2026-12-0" + day + "T00:00:00Z", "success", expected);
+        return new CiReportHistory.Input(source, file == null ? Map.of() : Map.of(1, file));
     }
 
     private static ObjectNode result(String group, int day, int shard, int expected, String id, String status,

@@ -2,9 +2,12 @@ name: Ant Quickstart from source
 "on":
   workflow_dispatch:
   push:
-    branches: [main, ant-simple-report-export]
+    branches: [main, ant-simple-report-export, ant-global-report-history]
     paths:
       - '.github/workflows/ant-quickstart.yml'
+      - '.github/workflows/ant-report-history.yml'
+      - '.github/workflows/ant.yml'
+      - 'ci/*report-history.py'
       - 'README.md'
       - 'AGENTS.md'
       - 'quickstart/**'
@@ -68,6 +71,21 @@ jobs:
           artifact-ids: ${{ steps.upload-source-report.outputs.artifact-id }}
           path: ${{ runner.temp }}/ant-quickstart-report
           skip-decompress: true
+      - name: Stage the synthetic Quickstart report for history
+        if: always() && github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'ant-global-report-history')
+        run: |
+          set -- target/ant-runs/shard-1-of-1/run-*/ant-report.zip
+          if [ "$#" -eq 1 ] && [ -f "$1" ]; then
+            cp "$1" "$RUNNER_TEMP/ant-ci-quickstart-a$GITHUB_RUN_ATTEMPT-s1.zip"
+          fi
+      - name: Upload the Quickstart report for history
+        if: always() && github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'ant-global-report-history')
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/ant-ci-quickstart-a${{ github.run_attempt }}-s1.zip
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Verify JSON and dashboard from the downloaded artifact
         run: python3 verify-result.py --archive "$RUNNER_TEMP/ant-quickstart-report/ant-report.zip"
       - name: Package the standalone Quickstart ZIP

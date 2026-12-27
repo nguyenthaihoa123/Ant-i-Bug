@@ -28,6 +28,8 @@ The test checks that a known order returns HTTP 200 and displays `READY` in Chro
 
 Use [`ant-cli report merge`](ant-cli/README.md#combine-portable-reports) to combine reports from several runs or shards into one offline dashboard.
 
+See [CI report history](ant-cli/README.md#track-ci-report-history) to download an offline dashboard covering up to 30 days of Ant verification and Quickstart runs.
+
 ## Brand assets
 
 [Horizontal logo](branding/ant-locator/ant-framework-logo.png) · [GitHub icon](branding/ant-locator/ant-framework-github-icon.png) · [IntelliJ icon](branding/ant-locator/ant-framework-intellij-icon.png)

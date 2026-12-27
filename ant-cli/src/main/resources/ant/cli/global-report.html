@@ -16,7 +16,10 @@
   :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
   .filters{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 16px}
   label{display:flex;align-items:center;gap:8px;color:var(--muted)}
-  select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:6px;max-width:min(420px,70vw)}
+  select,input,button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:6px;max-width:min(420px,70vw)}
+  button,summary{cursor:pointer}button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+  .tabs{display:flex;gap:8px;margin-bottom:16px}.caseList{margin:8px 0;padding-left:18px}
+  .caseList li{margin-bottom:6px}.caseList .badge{margin-left:7px}
   .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
   .metric,.panel{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:16px}
   .metric strong{display:block;font-size:28px;line-height:1.2;font-variant-numeric:tabular-nums}.metric span{color:var(--muted)}
@@ -40,6 +43,11 @@
 <header><div><h1>Ant Global Report</h1><p>Run history, shard coverage, and failure changes</p></div>
   <a href="global-result.json">View JSON</a></header>
 <main>
+  <nav id="report-tabs" hidden aria-label="Global report views">
+    <div class="tabs"><button id="show-overview" type="button" aria-pressed="true">Overview</button>
+      <button id="show-history" type="button" aria-pressed="false">History</button></div>
+  </nav>
+  <div id="overview">
   <div class="filters"><label for="cohort">Run scope</label><select id="cohort"><option value="">All scopes</option></select></div>
   <section class="metrics" aria-label="Overview" id="metrics"></section>
   <section class="panel"><h2>Recent test outcomes</h2><p>Counts from received shards. Green&nbsp;pass · Red&nbsp;fail · Gray&nbsp;skip</p>
@@ -50,6 +58,24 @@
   <section class="panel"><h2>Failure changes</h2><p>Compares observed outcomes in the same scope, test, environment, and platform. Missing or skipped outcomes do not imply a fix.</p>
     <table><thead><tr><th>Change</th><th>Case</th><th>Run</th><th>Previous observation</th></tr></thead><tbody id="changes"></tbody></table></section>
   <footer id="import"></footer>
+  </div>
+  <div id="history" hidden>
+    <div class="filters">
+      <label>Workflow <select id="history-workflow"><option value="">All workflows</option></select></label>
+      <label>From <input type="date" id="history-from"></label>
+      <label>To <input type="date" id="history-to"></label>
+      <label>Environment <select id="history-environment"><option value="">All</option></select></label>
+      <label>Platform <select id="history-platform"><option value="">All</option></select></label>
+      <label>Case <input type="search" id="history-case"></label>
+    </div>
+    <p id="history-window"></p>
+    <section class="panel"><h2>Recent outcomes</h2><p>Green pass · Red fail · Gray skip</p><ul id="history-trend"></ul></section>
+    <section class="panel"><h2>Workflow runs</h2><p>Open a test result to review its recorded outcomes and evidence. Dates use UTC.</p>
+      <table><thead><tr><th>Workflow run</th><th>Report / CI status</th><th>Pass / fail / skip</th>
+        <th>Recovered / retries</th><th>Evidence</th></tr></thead><tbody id="history-runs"></tbody></table>
+    </section>
+    <footer><a href="history.json">View history JSON</a></footer>
+  </div>
 </main>
 <script>
   "use strict";
@@ -78,7 +104,8 @@
   };
   const statuses = {
     PASS:"Passed", FAIL:"Failed", SKIP:"Skipped", INCOMPLETE:"Incomplete", LEGACY:"Legacy",
-    FIRST_OBSERVED:"First observed failure", NEW:"New failure", RECURRING:"Recurring failure", FIXED:"Fixed"
+    FIRST_OBSERVED:"First observed failure", NEW:"New failure", RECURRING:"Recurring failure", FIXED:"Fixed",
+    UNAVAILABLE:"Report unavailable"
   };
   const badge = status => node("span", statuses[status], "badge " + status);
   const showEmpty = (target, columns, text) => {
@@ -163,6 +190,98 @@
   }
   byId("cohort").addEventListener("change", render);
   render();
+  if (data.history) {
+    const {runs, windowDays, asOf} = data.history;
+    const tabs = byId("report-tabs"), overview = byId("overview"), history = byId("history");
+    const overviewButton = byId("show-overview"), historyButton = byId("show-history");
+    const [workflow, from, to, environment, platform, search] =
+      ["workflow", "from", "to", "environment", "platform", "case"].map(name => byId("history-" + name));
+    const day = time => new Date(time).toISOString().slice(0, 10);
+    const sourceLabel = source => source.key.workflow + " #" + source.key.runId + " · Attempt " + source.key.attempt;
+    const values = runs.flatMap(run => run.cases.map(entry => entry.test));
+    for (const [select, choices] of [[workflow, runs.map(run => run.source.key.workflow)],
+      [environment, values.map(test => test.environment)], [platform, values.map(test => test.platform)]]) {
+      for (const choice of [...new Set(choices.filter(Boolean))].sort()) select.add(new Option(choice, choice));
+    }
+    byId("history-window").textContent = windowDays + "-day history · Updated " + day(asOf) + " UTC";
+    const showHistory = show => {
+      overview.hidden = show;
+      history.hidden = !show;
+      overviewButton.setAttribute("aria-pressed", String(!show));
+      historyButton.setAttribute("aria-pressed", String(show));
+    };
+    overviewButton.addEventListener("click", () => showHistory(false));
+    historyButton.addEventListener("click", () => showHistory(true));
+    tabs.hidden = false;
+    const renderHistory = () => {
+      const query = search.value.trim().toLowerCase();
+      const matching = runs.filter(run => {
+        const date = day(run.source.startedAt);
+        return (!workflow.value || run.source.key.workflow === workflow.value)
+          && (!from.value || date >= from.value) && (!to.value || date <= to.value);
+      }).map(run => {
+        const cases = run.cases.filter(({test}) => (!environment.value || test.environment === environment.value)
+          && (!platform.value || test.platform === platform.value)
+          && (!query || (test.name + " " + test.suite).toLowerCase().includes(query)));
+        const totals = cases.reduce((counts, {test}) => {
+          counts[test.status]++;
+          counts.recovered += Number(test.recovered);
+          counts.retries += test.attempts - 1;
+          return counts;
+        }, {PASS:0, FAIL:0, SKIP:0, recovered:0, retries:0});
+        return {run, cases, totals};
+      }).filter(item => item.cases.length || !(environment.value || platform.value || query));
+      const timeline = byId("history-trend"), rows = byId("history-runs");
+      timeline.replaceChildren();
+      rows.replaceChildren();
+      const recent = matching.filter(item => item.cases.length).slice(-12);
+      const max = Math.max(1, ...recent.map(item => item.cases.length));
+      for (const {run, totals} of recent) {
+        const bar = node("span", undefined, "bar");
+        for (const [status, style] of [["PASS","passBar"],["FAIL","failBar"],["SKIP","skipBar"]]) {
+          const segment = node("i", undefined, style);
+          segment.style.width = (100 * totals[status] / max) + "%";
+          bar.append(segment);
+        }
+        const row = node("li", undefined, "barRow");
+        row.append(node("span", sourceLabel(run.source)), bar, node("small", [totals.PASS, totals.FAIL, totals.SKIP].join(" / ")));
+        timeline.append(row);
+      }
+      if (!recent.length) timeline.append(node("li", "No observed cases.", "muted"));
+      for (const {run, cases, totals} of [...matching].reverse()) {
+        const row = rows.insertRow(), source = run.source;
+        row.insertCell().append(node("strong", sourceLabel(source)), node("br"),
+          node("small", day(source.startedAt) + " · " + source.commit.slice(0, 12)));
+        row.insertCell().append(badge(run.status), node("br"), node("small", "CI " + (source.conclusion || "unknown")));
+        row.insertCell().textContent = cases.length ? [totals.PASS, totals.FAIL, totals.SKIP].join(" / ") : "—";
+        row.insertCell().textContent = cases.length ? totals.recovered + " / " + totals.retries : "—";
+        const detailsCell = row.insertCell();
+        if (run.missingShards.length) {
+          detailsCell.append(node("small", "Missing " + (run.missingShards.length === 1 ? "shard " : "shards ")
+            + run.missingShards.join(", ")), node("br"));
+        }
+        for (const shard of run.shards) {
+          detailsCell.append(shard.report ? link("Shard " + shard.number, shard.report)
+            : node("small", "Shard " + shard.number + " · Evidence expired"), node("br"));
+        }
+        if (cases.length) {
+          const details = node("details"), list = node("ul", undefined, "caseList");
+          details.append(node("summary", cases.length + (cases.length === 1 ? " case" : " cases")), list);
+          for (const {test, report, change} of cases) {
+            const item = node("li");
+            item.append(report ? link(test.name, report) : node("span", test.name), badge(test.status));
+            if (change) item.append(badge(change));
+            list.append(item);
+          }
+          detailsCell.append(details);
+        }
+      }
+      if (!matching.length) showEmpty(rows, 5, "No runs match these filters.");
+    };
+    for (const input of [workflow, from, to, environment, platform, search]) input.addEventListener("input", renderHistory);
+    showHistory(true);
+    renderHistory();
+  }
 </script>
 </body>
 </html>

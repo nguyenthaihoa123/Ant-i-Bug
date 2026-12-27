@@ -24,6 +24,12 @@ jobs:
           mvn -B -ntp -f ant-web/pom.xml org.codehaus.mojo:exec-maven-plugin:3.5.0:java
           -Dexec.mainClass=com.microsoft.playwright.CLI "-Dexec.args=install --with-deps chromium"
       - name: Run smoke shard
+        env:
+          ANT_CAPTURE_ON_STEP: 'false'
+          ANT_CAPTURE_ON_SUCCESS: 'false'
+          ANT_CAPTURE_ON_FAILURE: 'true'
+          ANT_TRACE_ON_FAILURE: 'false'
+          ANT_VIDEO: 'false'
         run: sh ci/run.sh -Dant.suite=LoginDataTest,RunnerApiTest -Dant.tags=smoke -Dant.shard=${{ matrix.shard }}/2
       - name: Verify smoke shard counts
         shell: sh
@@ -38,13 +44,30 @@ jobs:
             echo "Smoke shard did not pass both required cases." >&2
             exit 1
           fi
-      - name: Retain counts only
+      - name: Retain smoke counts
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: counts-${{ matrix.shard }}
           path: ant-web/target/ant-runs/shard-${{ matrix.shard }}-of-2/run-*/summary.txt
           if-no-files-found: error
+          retention-days: 7
+      - name: Stage the synthetic smoke report
+        if: always() && github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'ant-global-report-history')
+        env:
+          ANT_SHARD: ${{ matrix.shard }}
+        run: |
+          set -- ant-web/target/ant-runs/shard-"$ANT_SHARD"-of-2/run-*/ant-report.zip
+          if [ "$#" -eq 1 ] && [ -f "$1" ]; then
+            cp "$1" "$RUNNER_TEMP/ant-ci-smoke-a$GITHUB_RUN_ATTEMPT-s$ANT_SHARD.zip"
+          fi
+      - name: Upload the smoke report for history
+        if: always() && github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'ant-global-report-history')
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/ant-ci-smoke-a${{ github.run_attempt }}-s${{ matrix.shard }}.zip
+          archive: false
+          if-no-files-found: ignore
           retention-days: 7
   prepare:
     needs: smoke
@@ -114,3 +137,12 @@ jobs:
           printf 'Opened index.html from the downloaded ZIP with networking disabled.\n'
           printf '[Download ant-global-report.zip](%s)\n\nSHA-256 `%s`\n' \
             "$REPORT_URL" "$REPORT_SHA256" >> "$GITHUB_STEP_SUMMARY"
+  history-preview:
+    if: github.event_name == 'push' && github.ref_name == 'ant-global-report-history'
+    needs: [smoke, global-report]
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/ant-report-history.yml
+    with:
+      preview-sha: ${{ github.sha }}

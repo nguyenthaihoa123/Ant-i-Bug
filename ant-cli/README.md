@@ -77,6 +77,14 @@ For local runs, set `ANT_REPORT_PROJECT` and `ANT_REPORT_BRANCH` before running 
 - **New failure** follows an observed pass. **Fixed** requires an observed pass after a failure. Prior observations must match the case, environment and platform in the same run scope. Missing and skipped cases cannot confirm a fix. Reports without a branch have no comparison baseline.
 - The terminal JSON from `test --json` keeps its existing format. New portable single-run ZIPs add `manifest` with its own `schemaVersion`, run metadata and per-case results. Merge refuses to overwrite an existing output file.
 
+## Track CI report history
+
+Open **Actions → Ant Global Report history** and download `ant-global-report-history.zip` from a successful run. Extract the ZIP and open `index.html`. Use **History** to filter observed cases by workflow, date, environment, platform, or test name. **Overview** shows reports whose source ZIPs are included. Keep the extracted folder together to open shard reports and their screenshots offline.
+
+The collector reads Ant verification and Ant Quickstart reports on `main` after either workflow completes. A daily run picks up reports missed by the event trigger. Use **Run workflow** to collect manually. Uploads from the approved source jobs identify their run attempt and shard. CI workflow conclusions and test outcomes appear separately.
+
+The downloaded ZIP includes `history.json` with the rolling 30-day snapshot and `global-result.json` with dashboard data. The snapshot retains case outcomes after the seven-day source ZIP retention period, and marks missing drill-down links as **Evidence expired**. The first collection can restore only reports still available in Actions. Keep a downloaded copy to retain evidence beyond GitHub's artifact retention.
+
 ## Package and verify a release
 
 1. Align the CLI and framework POM versions with the IntelliJ descriptor. The packaged CLI uses its POM version for the generated `ant:ant-framework-web` dependency. The generated project's own version is `1.0.0-SNAPSHOT`.

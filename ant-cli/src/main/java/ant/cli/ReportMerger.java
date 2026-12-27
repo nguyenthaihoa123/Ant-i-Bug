@@ -34,8 +34,13 @@ final class ReportMerger {
                List<LinkedCase> cases, ReportArchive.Invocations legacyInvocations) {}
     record Change(String status, Cohort cohort, String group, String previousGroup, LinkedCase test,
                   String previousReport) {}
+    record Evidence(ReportArchive archive, String prefix) {}
 
     static void merge(Path folder, Path output) throws IOException {
+        merge(folder, output, null);
+    }
+
+    static void merge(Path folder, Path output, Path historyPath) throws IOException {
         output = output.toAbsolutePath().normalize();
         if (!zipName(output) || Files.exists(output, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Choose a new .zip output file");
@@ -45,18 +50,25 @@ final class ReportMerger {
             inputs = files.filter(ReportMerger::zipName)
                     .filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)).sorted().toList();
         }
-        if (inputs.isEmpty()) throw new IOException("No portable Ant report ZIPs found in " + folder);
+        if (inputs.isEmpty() && historyPath == null) throw new IOException("No portable Ant report ZIPs found in " + folder);
 
-        var reports = new LinkedHashMap<String, ReportArchive>();
+        var reports = new LinkedHashMap<String, Evidence>();
         var groups = new LinkedHashMap<Group, RunBuilder>();
         var legacy = new ArrayList<Run>();
         var destinations = new LinkedHashMap<ReportArchive, String>();
+        var evidence = new LinkedHashMap<String, Evidence>();
         for (var path : inputs) {
             String hash = ReportArchive.fingerprint(path);
-            if (reports.containsKey(hash)) continue;
+            String name = path.getFileName().toString();
+            if (reports.containsKey(hash)) {
+                evidence.put(name, reports.get(hash));
+                continue;
+            }
             var archive = ReportArchive.read(path, hash);
-            reports.put(hash, archive);
-            String prefix = "runs/" + reports.size() + "/";
+            String prefix = "runs/" + (reports.size() + 1) + "/";
+            var item = new Evidence(archive, prefix);
+            reports.put(hash, item);
+            evidence.put(name, item);
             destinations.put(archive, prefix);
             var manifest = archive.manifest();
             if (manifest == null) {
@@ -73,10 +85,15 @@ final class ReportMerger {
                 .sorted(Comparator.comparing(run -> Instant.parse(run.startedAt))).toList());
         var changes = compare(runs);
         runs.addAll(legacy);
-        byte[] result = JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(Map.of(
-                "schemaVersion", 1, "inputArchives", inputs.size(), "uniqueArchives", reports.size(),
-                "duplicateArchives", inputs.size() - reports.size(), "runs", runs, "changes", changes));
-        write(output, result, destinations);
+        var result = JSON.createObjectNode().put("schemaVersion", 1).put("inputArchives", inputs.size())
+                .put("uniqueArchives", reports.size()).put("duplicateArchives", inputs.size() - reports.size());
+        result.set("runs", JSON.valueToTree(runs));
+        result.set("changes", JSON.valueToTree(changes));
+        var history = historyPath == null ? null : CiReportHistory.collect(historyPath, evidence);
+        if (history != null) result.set("history", JSON.valueToTree(history.dashboard()));
+        var writer = JSON.writerWithDefaultPrettyPrinter();
+        write(output, writer.writeValueAsBytes(result), destinations,
+                history == null ? null : writer.writeValueAsBytes(history.snapshot()));
     }
 
     private static boolean zipName(Path path) {
@@ -116,7 +133,8 @@ final class ReportMerger {
         return changes;
     }
 
-    private static void write(Path output, byte[] result, Map<ReportArchive, String> archives) throws IOException {
+    private static void write(Path output, byte[] result, Map<ReportArchive, String> archives, byte[] history)
+            throws IOException {
         String template;
         try (var input = ReportMerger.class.getResourceAsStream("global-report.html")) {
             if (input == null) throw new IOException("Missing global report template");
@@ -128,6 +146,7 @@ final class ReportMerger {
             try (var zip = new ZipOutputStream(Files.newOutputStream(temp))) {
                 writeEntry(zip, "index.html", html.getBytes(StandardCharsets.UTF_8));
                 writeEntry(zip, "global-result.json", result);
+                if (history != null) writeEntry(zip, "history.json", history);
                 for (var entry : archives.entrySet()) entry.getKey().copyTo(zip, entry.getValue());
             }
             Files.move(temp, output);

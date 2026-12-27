@@ -13,7 +13,7 @@ public final class AntCli {
     private static final String HELP = """
             ant-cli help | version
             ant-cli init <directory>
-            ant-cli report merge <directory> [--out=<file.zip>]
+            ant-cli report merge <directory> [--out=<file.zip>] [--history=<collection.json>]
             ant-cli generate <page|component|test> <Name> <directory>
             ant-cli test <directory> [--suite=A,B] [--exclude-suite=A] [--tags=smoke]
                          [--exclude-tags=slow] [--shard=1/2] [--rerun] [--allow-empty]
@@ -39,13 +39,8 @@ public final class AntCli {
                 System.out.println("ant-cli " + version());
             } else if (args.length == 2 && args[0].equals("init")) {
                 Scaffold.init(Scaffold.root(args[1]));
-            } else if (args.length >= 3 && args.length <= 4 && args[0].equals("report") && args[1].equals("merge")) {
-                if (args.length == 4 && (!args[3].startsWith("--out=") || args[3].length() == 6)) {
-                    throw new IllegalArgumentException("Expected --out=<file.zip>");
-                }
-                Path output = Path.of(args.length == 4 ? args[3].substring(6) : "ant-global-report.zip");
-                ReportMerger.merge(Path.of(args[2]), output);
-                System.out.println(output.toAbsolutePath().normalize());
+            } else if (args.length >= 3 && args[0].equals("report") && args[1].equals("merge")) {
+                mergeReports(args);
             } else if (args.length == 4 && args[0].equals("generate")) {
                 Scaffold.generate(Scaffold.project(args[3]), args[1], args[2]);
             } else if (args.length >= 2 && args[0].equals("test")) {
@@ -70,6 +65,20 @@ public final class AntCli {
             Thread.currentThread().interrupt();
             return 130;
         }
+    }
+
+    private static void mergeReports(String[] args) throws IOException {
+        var options = new HashMap<String, Path>();
+        for (int index = 3; index < args.length; index++) {
+            var pair = args[index].split("=", 2);
+            if (pair.length != 2 || pair[1].isBlank() || !Set.of("--out", "--history").contains(pair[0])
+                    || options.putIfAbsent(pair[0], Path.of(pair[1])) != null) {
+                throw new IllegalArgumentException("Expected --out=<file.zip> or --history=<collection.json> once");
+            }
+        }
+        Path output = options.getOrDefault("--out", Path.of("ant-global-report.zip"));
+        ReportMerger.merge(Path.of(args[2]), output, options.get("--history"));
+        System.out.println(output.toAbsolutePath().normalize());
     }
 
     private static int runWithJson(ProcessBuilder builder) throws IOException, InterruptedException {
