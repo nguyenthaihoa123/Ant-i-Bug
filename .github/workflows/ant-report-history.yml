@@ -41,7 +41,9 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Test and package the report CLI
-        run: mvn -B -ntp -f ant-cli/pom.xml verify
+        run: |
+          python3 -m unittest discover -s ci -p test_report_history_backfill.py
+          mvn -B -ntp -f ant-cli/pom.xml verify
       - name: Collect workflow runs and merge their reports
         env:
           GH_TOKEN: ${{ github.token }}

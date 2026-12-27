@@ -12,7 +12,7 @@ from time import sleep
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 
 WORKFLOWS = {
@@ -170,6 +170,24 @@ def ready(inputs, sha):
                for workflow, expected, _ in WORKFLOWS.values())
 
 
+def matches_legacy_quickstart(data, repo, source, shard):
+    try:
+        with ZipFile(io.BytesIO(data)) as archive:
+            info = archive.getinfo("result.json")
+            if info.file_size > 16 * 1024 * 1024:
+                return False
+            result = json.loads(archive.read(info))
+    except (BadZipFile, KeyError, ValueError):
+        return False
+    manifest = result.get("manifest") if isinstance(result, dict) else None
+    key = source["key"]
+    expected = {
+        "schemaVersion": 1, "project": repo, "branch": source["branch"], "commit": source["commit"],
+        "group": f"{key['runId']}.{key['attempt']}", "shard": shard, "expectedShards": source["expectedShards"],
+    }
+    return isinstance(manifest, dict) and all(manifest.get(field) == value for field, value in expected.items())
+
+
 def collect(args, api):
     as_of = datetime.now(timezone.utc)
     inputs = discover(api, args.repo, args.branch, as_of, args.preview_sha)
@@ -192,6 +210,9 @@ def collect(args, api):
             name = artifact["name"]
             data = api.artifact(artifact, name)
             if data is None:
+                continue
+            if name == "ant-report.zip" and not matches_legacy_quickstart(data, args.repo, source, shard):
+                print(f"Skipped older Quickstart artifact {artifact['id']} without a matching manifest.")
                 continue
             filename = f"{source['key']['runId']}-a{source['key']['attempt']}-s{shard}.zip"
             (folder / filename).write_bytes(data)

@@ -66,6 +66,8 @@ The [orders contract](REQUIREMENT.md) defines both scenarios. Inspect the result
 
 The repository workflow builds the CLI and Ant modules from the same source commit. It runs the starter from source, then checks the starter ZIP by downloading and running it on Windows and Linux. In **Artifacts**, `ant-report.zip` is the source-run report. The platform jobs publish `ant-report-Windows.zip` and `ant-report-Linux.zip`.
 
+In the Ant-i-Bug source repository, [Ant Global Report history](https://github.com/nguyenthaihoa123/Ant-i-Bug/actions/workflows/ant-report-history.yml) also includes the Quickstart source run in the 30-day history. Download `ant-global-report-history.zip` from a successful run on `main`, extract it, and open `index.html` offline.
+
 For a standalone starter repository, put the extracted files at the repo root, including `.github`, `.agents`, `.mvn`, and `.ant-bundle`. The workflow runs the local fixture on Chromium and uploads `ant-report.zip`. Extract the report ZIP once and open `index.html`.
 
 This starter bundles a CLI and runner built together with JSON support. Its preview is distributed separately from the existing Ant Framework 1.0.0 release.

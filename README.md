@@ -26,9 +26,15 @@ java -jar .ant/ant-cli.jar test . --json
 
 The test checks that a known order returns HTTP 200 and displays `READY` in Chromium. Extract `ant-report.zip` from the run directory and open `index.html` to see the dashboard. You can also download `ant-report.zip` directly from a Quickstart run under **Actions → Artifacts**. The [Quickstart guide](quickstart/ai/README.md) explains how to find the ZIP and add another scenario.
 
-Use [`ant-cli report merge`](ant-cli/README.md#combine-portable-reports) to combine reports from several runs or shards into one offline dashboard.
+## Read reports offline
 
-See [CI report history](ant-cli/README.md#track-ci-report-history) to download an offline dashboard covering up to 30 days of Ant verification and Quickstart runs.
+| Report | How to open it |
+| --- | --- |
+| One test run | Extract `ant-report.zip` and open `index.html`. |
+| Reports collected locally | Use [`ant-cli report merge`](ant-cli/README.md#combine-portable-reports) to combine runs or shards, then extract the output ZIP. |
+| 30-day CI history | Open [Ant Global Report history](https://github.com/nguyenthaihoa123/Ant-i-Bug/actions/workflows/ant-report-history.yml) in GitHub Actions. Download `ant-global-report-history.zip` from the latest successful run on `main`, extract it, and open `index.html`. |
+
+The CI history combines Ant verification and Quickstart. Filter by workflow, date, environment, platform, or test name, and open any shard whose evidence is still available. See the [CI history guide](ant-cli/README.md#track-ci-report-history) for statuses and retention.
 
 ## Brand assets
 

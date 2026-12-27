@@ -79,11 +79,22 @@ For local runs, set `ANT_REPORT_PROJECT` and `ANT_REPORT_BRANCH` before running 
 
 ## Track CI report history
 
-Open **Actions → Ant Global Report history** and download `ant-global-report-history.zip` from a successful run. Extract the ZIP and open `index.html`. Use **History** to filter observed cases by workflow, date, environment, platform, or test name. **Overview** shows reports whose source ZIPs are included. Keep the extracted folder together to open shard reports and their screenshots offline.
+1. Open [Ant Global Report history](https://github.com/nguyenthaihoa123/Ant-i-Bug/actions/workflows/ant-report-history.yml) in GitHub Actions.
+2. Choose a successful run on `main` and download **ant-global-report-history.zip** from **Artifacts** or the run summary.
+3. Extract the ZIP and open `index.html`. Keep the extracted folder together to follow shard and screenshot links offline.
 
-The collector reads Ant verification and Ant Quickstart reports on `main` after either workflow completes. A daily run picks up reports missed by the event trigger. Use **Run workflow** to collect manually. Uploads from the approved source jobs identify their run attempt and shard. CI workflow conclusions and test outcomes appear separately.
+**History** opens by default. Use the filters to track a test across workflow runs, or expand a run to inspect its cases. **Overview** summarizes reports with source ZIPs included in the download. The dashboard displays the CI conclusion separately from the test outcome.
 
-The downloaded ZIP includes `history.json` with the rolling 30-day snapshot and `global-result.json` with dashboard data. The snapshot retains case outcomes after the seven-day source ZIP retention period, and marks missing drill-down links as **Evidence expired**. The first collection can restore only reports still available in Actions. Keep a downloaded copy to retain evidence beyond GitHub's artifact retention.
+| Status | Meaning |
+| --- | --- |
+| **Incomplete** | One or more expected shards have yet to supply a report. |
+| **Report unavailable** | The collector has no valid source ZIP for this run. Older reports without a matching manifest also have this status. |
+| **Evidence expired** | The snapshot still has the test outcomes, but the source ZIP for the shard is unavailable. |
+| **Fixed** | The same case passed after an observed failure in a comparable run. |
+
+The collector runs after Ant verification or Ant Quickstart completes on `main`, including failed runs whose test jobs uploaded a report. The daily run reconciles missed events. A maintainer can use **Run workflow** on `main` to refresh the report manually.
+
+`history.json` holds the rolling 30-day snapshot. `global-result.json` holds the dashboard data. Source ZIPs are retained for seven days in Actions. The first collection can import available reports with matching manifests, and later snapshots carry their case outcomes forward for the rest of the 30-day window. Save the downloaded ZIP to retain a copy outside GitHub's artifact retention.
 
 ## Package and verify a release
 
