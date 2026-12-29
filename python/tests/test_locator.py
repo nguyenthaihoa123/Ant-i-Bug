@@ -13,6 +13,7 @@ class Controls(AntPage):
     )
     input = element(LocatorSpec("css", ".candidate"), LocatorSpec("label", "Name"))
     union = element(LocatorSpec("xpath", "(//button[@name='none'] | //button[@data-testid='last'])[1]"))
+    banner = element(LocatorSpec("css", "svg"), LocatorSpec("test_id", "banner"))
 
 
 def test_click_skips_unusable_matches_and_dispatches_once(ant_page, ant_browser_page):
@@ -63,3 +64,26 @@ def test_locator_alternatives_share_one_timeout(ant_page, ant_browser_page):
     with pytest.raises(TimeoutError, match="no actionable match"):
         ant_page(Controls).primary.click_element(timeout=0.25)
     assert monotonic() - started < 0.6
+
+
+def test_text_reads_svg_and_keeps_searching_for_expected_text(ant_page, ant_browser_page):
+    ant_browser_page.set_content("""
+    <svg width="100" height="30"><text y="16">Legacy</text></svg>
+    <span data-testid="banner">Ready</span>
+    """)
+    banner = ant_page(Controls).banner
+    assert banner.get_text() == "Legacy"
+    assert banner.wait_for_text("Ready", timeout=0.6)
+
+
+def test_covered_duplicates_leave_time_for_the_next_locator(ant_page, ant_browser_page):
+    legacy_buttons = '<button data-old="yes">Legacy</button>' * 12
+    ant_browser_page.set_content(f"""
+    <div style="position:relative">
+      {legacy_buttons}
+      <div style="position:absolute;inset:0;z-index:1"></div>
+    </div>
+    <button name="backup" onclick="this.dataset.clicks = +(this.dataset.clicks || 0) + 1">Backup</button>
+    """)
+    ant_page(Controls).primary.click_element(timeout=0.9)
+    assert ant_browser_page.get_by_role("button", name="Backup").get_attribute("data-clicks") == "1"

@@ -75,15 +75,27 @@ class AntElement:
             for index in range(alternative.count()):
                 yield alternative.nth(index)
 
+    def _probes(self, deadline: float):
+        alternatives = list(self._locators())
+        for index, alternative in enumerate(alternatives):
+            now = monotonic()
+            if now >= deadline:
+                return
+            # Preserve the declared order while reserving time for later alternatives.
+            alternatives_left = len(alternatives) - index
+            probe_deadline = now + (deadline - now) / alternatives_left
+            for match in range(alternative.count()):
+                budget = (probe_deadline - monotonic()) * 1000
+                if budget <= 0:
+                    break
+                yield alternative.nth(match), min(150, budget)
+
     def _find(self, attempt: Callable, deadline: float):
         pause = Event()
         while monotonic() < deadline:
-            for locator in self._matches():
-                remaining = (deadline - monotonic()) * 1000
-                if remaining <= 0:
-                    break
+            for locator, budget in self._probes(deadline):
                 try:
-                    outcome = attempt(locator, min(150, remaining))
+                    outcome = attempt(locator, budget)
                 except TimeoutError:
                     continue
                 except Error as error:
@@ -190,7 +202,14 @@ class AntElement:
         return self._step("Read value", action, timeout)
 
     def get_text(self, *, timeout: float | None = None) -> str:
-        return self._read("Read text", lambda locator, budget: locator.inner_text(timeout=budget), timeout)
+        return self._read("Read text", self._read_text, timeout)
+
+    @staticmethod
+    def _read_text(locator: Locator, budget: float) -> str:
+        return locator.evaluate(
+            "node => node instanceof HTMLElement ? node.innerText : (node.textContent ?? '')",
+            timeout=budget,
+        )
 
     def wait_until_visible(self, *, timeout: float | None = None) -> bool:
         return self._find(lambda loc, _: True if loc.is_visible() else None, self._deadline(timeout)) is True
@@ -207,7 +226,7 @@ class AntElement:
 
     def wait_for_text(self, text: str, *, timeout: float | None = None) -> bool:
         def matches(locator, budget):
-            if locator.is_visible() and locator.inner_text(timeout=budget).strip() == text:
+            if locator.is_visible() and self._read_text(locator, budget).strip() == text:
                 return True
             return None
 
