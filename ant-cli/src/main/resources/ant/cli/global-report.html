@@ -48,7 +48,12 @@
       <button id="show-history" type="button" aria-pressed="false">History</button></div>
   </nav>
   <div id="overview">
-  <div class="filters"><label for="cohort">Run scope</label><select id="cohort"><option value="">All scopes</option></select></div>
+  <p id="scope-coverage" role="status" hidden></p>
+  <div class="filters">
+    <span id="runtime-filter" hidden><label for="runtime">Runtime</label>
+      <select id="runtime"><option value="">All runtimes</option></select></span>
+    <label for="cohort">Run scope</label><select id="cohort"><option value="">All scopes</option></select>
+  </div>
   <section class="metrics" aria-label="Overview" id="metrics"></section>
   <section class="panel"><h2>Recent test outcomes</h2><p>Counts from received shards. Green&nbsp;pass · Red&nbsp;fail · Gray&nbsp;skip</p>
     <ul id="trend"></ul></section>
@@ -114,15 +119,31 @@
     cell.append(node("span", text, "muted"));
   };
   const sum = totals => totals.passed + totals.failed + totals.skipped;
+  const runtimeOf = cohort => /^(java|python)(?:-|$)/.exec(cohort?.scope)?.[1] ?? "";
+  const runtimes = [...new Set(data.runs.map(run => runtimeOf(run.cohort)).filter(Boolean))].sort();
+  if (runtimes.length) {
+    byId("runtime-filter").hidden = false;
+    for (const runtime of runtimes) byId("runtime").add(new Option(runtime === "java" ? "Java" : "Python", runtime));
+  }
   for (const [key, label] of new Map(data.runs.map(run => [scopeKey(run.cohort), scopeLabel(run.cohort)]))) {
     byId("cohort").add(new Option(label, key));
   }
   const zipCount = count => " ZIP" + (count === 1 ? "" : "s");
+  if (data.scopeCoverage) {
+    const {expected, received, missing} = data.scopeCoverage;
+    const coverage = byId("scope-coverage");
+    coverage.hidden = false;
+    coverage.textContent = missing.length
+      ? `Input coverage incomplete (${received.length}/${expected.length}). Missing reports: ${missing.join(", ")}`
+      : `Input coverage complete (${received.length}/${expected.length} report scopes).`;
+  }
   byId("import").textContent = data.uniqueArchives + " unique" + zipCount(data.uniqueArchives)
     + " · " + data.duplicateArchives + " duplicate" + zipCount(data.duplicateArchives) + " ignored";
   function render() {
     const filter = byId("cohort").value;
-    const matches = item => !filter || scopeKey(item.cohort) === filter;
+    const runtime = byId("runtime").value;
+    const matches = item => (!filter || scopeKey(item.cohort) === filter)
+      && (!runtime || runtimeOf(item.cohort) === runtime);
     const runs = data.runs.filter(matches).reverse();
     const changes = data.changes.filter(matches).reverse();
     const metrics = byId("metrics"), runRows = byId("runs"), changeRows = byId("changes"), trend = byId("trend");
@@ -189,6 +210,10 @@
     if (!changes.length) showEmpty(changeRows, 4, "No failure changes recorded.");
   }
   byId("cohort").addEventListener("change", render);
+  byId("runtime").addEventListener("change", () => {
+    byId("cohort").value = "";
+    render();
+  });
   render();
   if (data.history) {
     const {runs, windowDays, asOf} = data.history;

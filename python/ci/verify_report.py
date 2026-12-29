@@ -66,12 +66,14 @@ def run_and_verify(root, name, targets, options, counts, exit_code, images):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=Path("artifacts"))
+    parser.add_argument("--workers", type=int, default=0, help="Run the report fixture through pytest-xdist")
     args = parser.parse_args()
-    run_and_verify(args.output, "quickstart", ["examples/orders/test_orders.py"], [],
+    parallel = ["-n", str(args.workers)] if args.workers else []
+    run_and_verify(args.output, "quickstart", ["examples/orders/test_orders.py"], parallel,
                    (2, 0, 0), 0, 0)
     demo = ["examples/orders/test_orders.py", "examples/orders/report_demo.py"]
-    run_and_verify(args.output, "negative", demo, ["--ant-capture-step"], (2, 1, 1), 1, 5)
-    run_and_verify(args.output, "capture-off", demo, ["--ant-no-capture-failure"], (2, 1, 1), 1, 0)
+    run_and_verify(args.output, "negative", demo, [*parallel, "--ant-capture-step"], (2, 1, 1), 1, 5)
+    run_and_verify(args.output, "capture-off", demo, [*parallel, "--ant-no-capture-failure"], (2, 1, 1), 1, 0)
 
 
 if __name__ == "__main__":

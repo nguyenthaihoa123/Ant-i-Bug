@@ -70,6 +70,8 @@ java -jar ant-cli.jar report merge collected-reports --out=ant-global-report.zip
 
 Extract the output ZIP and open `index.html` directly. The dashboard works offline and links to each shard's original report and captures. `global-result.json` contains the normalized runs, shard coverage, logical test cases and failure changes. Merge accepts portable Ant ZIPs from trusted test runs. Older reports without a manifest appear as **Legacy**, with unknown coverage and no case comparisons. The earliest ZIPs contain only JUnit totals, which the dashboard labels separately from logical case counts.
 
+Use `--expect-scopes=java-linux,python-linux,python-windows` when collecting a known set of jobs. The dashboard and `global-result.json` identify any missing report scopes, including a job whose entire ZIP is missing.
+
 For local runs, set `ANT_REPORT_PROJECT` and `ANT_REPORT_BRANCH` before running tests. Use the same `ANT_REPORT_GROUP` for every shard of a run, and a new value for the next run. Set `ANT_REPORT_COMMIT` to the revision being tested. On GitHub Actions these fields default to the repository, ref name, run ID plus attempt, and SHA. Local runs without a group use their unique runner ID. Use `ANT_REPORT_SCOPE` to distinguish jobs or modules collecting similar tests under the same run. On GitHub Actions the scope defaults to the job ID.
 
 - Run grouping uses project, branch, scope, configured environment and browser matrix, selection filters and run group. Keep test layout and data row ordering stable when comparing runs. A byte-identical ZIP is counted once. Two different ZIPs for the same shard in one group cause the command to exit with an error.

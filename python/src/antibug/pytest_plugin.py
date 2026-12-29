@@ -1,4 +1,5 @@
 import logging
+from base64 import b64decode, b64encode
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -9,7 +10,6 @@ from .api import AntAPI
 from .report import Case, Report
 from .web import AntPage
 
-_STATE = pytest.StashKey[Report]()
 _CAPTURE = pytest.StashKey()
 _LOG = logging.getLogger("antibug")
 
@@ -29,40 +29,73 @@ def pytest_configure(config):
     timeout = config.getoption("ant_timeout")
     if not 0 < timeout <= 3600:
         raise pytest.UsageError("--ant-timeout must be between 0 and 3600 seconds")
-    if output:
-        config.stash[_STATE] = Report(Path(output))
+    if output and getattr(config.option, "dist", None) == "each" and getattr(config.option, "numprocesses", None):
+        raise pytest.UsageError("Ant reports require each test to run once. Use --dist load with -n.")
+    if output and not hasattr(config, "workerinput"):
+        config.pluginmanager.register(_ReportWriter(Report(Path(output))))
 
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     outcome = yield
-    report = outcome.get_result()
-    state = item.config.stash.get(_STATE, None)
-    if state is None:
+    if not item.config.getoption("ant_output"):
         return
-    case = state.cases.setdefault(item.nodeid, Case(item.nodeid, item.name))
-    case.duration += report.duration
-    if report.failed:
-        state.failed_phases += 1
-        case.status = "FAIL"
-        case.error_type = call.excinfo.typename if call.excinfo else "TestFailure"
-    elif report.skipped and case.status != "FAIL":
-        case.status = "SKIP"
-    elif report.when == "call" and case.status is None:
-        case.status = "PASS"
-    capture = item.stash.get(_CAPTURE, None)
-    if capture:
+    report = outcome.get_result()
+    capture_state = item.stash.get(_CAPTURE, None)
+    worker = getattr(item.config, "workerinput", {}).get("workerid", "")
+    captures = []
+    if capture_state:
+        capture, pending = capture_state
         if report.failed and not item.config.getoption("ant_no_capture_failure"):
             capture(f"Failure ({report.when})")
         elif report.when == "call" and report.passed and item.config.getoption("ant_capture_success"):
             capture("Passed")
+        captures = [(label, b64encode(image).decode("ascii") if worker else image) for label, image in pending]
+        pending.clear()
+    report.ant_case = {
+        "name": item.name,
+        "platform": "CHROMIUM" if capture_state else "PYTHON",
+        "error_type": call.excinfo.typename if report.failed and call.excinfo else "",
+        "worker": worker,
+        "captures": captures,
+    }
 
 
-def pytest_sessionfinish(session, exitstatus):
-    state = session.config.stash.get(_STATE, None)
-    if state is not None:
-        state.collection_errors = max(0, session.testsfailed - state.failed_phases)
-        state.write(int(exitstatus))
+class _ReportWriter:
+    """Only the controller writes the final archive in serial and distributed runs."""
+
+    def __init__(self, state: Report):
+        self.state = state
+
+    def pytest_runtest_logreport(self, report):
+        metadata = getattr(report, "ant_case", None)
+        case = self.state.cases.setdefault(
+            report.nodeid, Case(report.nodeid, report.nodeid.rsplit("::", 1)[-1])
+        )
+        case.duration += report.duration
+        if metadata:
+            case.name = metadata["name"]
+            case.platform = metadata["platform"]
+            case.worker = metadata["worker"]
+            for label, media in metadata["captures"]:
+                case.captures.append((label, b64decode(media) if case.worker else media))
+        if report.failed:
+            self.state.failed_phases += 1
+            case.status = "FAIL"
+            case.error_type = (metadata["error_type"] or "TestFailure") if metadata else "WorkerCrash"
+        elif report.skipped and case.status != "FAIL":
+            case.status = "SKIP"
+        elif report.when == "call" and case.status is None:
+            case.status = "PASS"
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_testnodedown(self, node, error):
+        if error:
+            self.state.worker_errors.add(node.gateway.id)
+
+    def pytest_sessionfinish(self, session, exitstatus):
+        self.state.collection_errors = max(0, session.testsfailed - self.state.failed_phases)
+        self.state.write(int(exitstatus))
 
 
 @pytest.fixture(scope="session")
@@ -86,22 +119,19 @@ def ant_browser_page(ant_browser, ant_screenshot_mask, request):
     context = ant_browser.new_context()
     try:
         page = context.new_page()
-        state = request.config.stash.get(_STATE, None)
-        if state is not None:
-            item = request.node
-            case = state.cases.setdefault(item.nodeid, Case(item.nodeid, item.name))
-            case.platform = "CHROMIUM"
+        if request.config.getoption("ant_output"):
+            pending = []
 
             def capture(label):
                 if page.is_closed():
                     return
                 try:
                     mask = [page.locator(selector) for selector in ant_screenshot_mask]
-                    case.captures.append((label, page.screenshot(mask=mask, timeout=2000)))
+                    pending.append((label, page.screenshot(mask=mask, timeout=2000)))
                 except Error:
                     _LOG.warning("Ant could not capture a browser screenshot")
 
-            item.stash[_CAPTURE] = capture
+            request.node.stash[_CAPTURE] = capture, pending
         yield page
     finally:
         context.close()
@@ -111,7 +141,8 @@ def ant_browser_page(ant_browser, ant_screenshot_mask, request):
 def ant_page(ant_browser_page, request):
     def create(kind: type[AntPage]):
         page = kind()
-        capture = request.node.stash.get(_CAPTURE, None) if request.config.getoption("ant_capture_step") else None
+        capture_state = request.node.stash.get(_CAPTURE, None)
+        capture = capture_state[0] if capture_state and request.config.getoption("ant_capture_step") else None
         page._bind(ant_browser_page, request.config.getoption("ant_timeout"), capture)
         return page
 

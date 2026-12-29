@@ -66,6 +66,18 @@ Screenshots mask password inputs and elements marked `data-ant-mask`. Override `
 
 Run `python ci/verify_report.py` after installing the package and Chromium to check the CLI JSON and the extracted dashboard. The verifier runs an intentional failure and skip in a separate suite and checks the expected exit code.
 
+## Run in parallel
+
+Install the parallel extra with `python -m pip install '.[parallel]'`, then run:
+
+```sh
+ant run --json --output artifacts -- -n 2 --dist load -q examples/orders/test_orders.py
+```
+
+Each worker owns its browser. Each case gets a browser context and API client. Scope fixture data and mutable services to the worker or case. Use a separate report output directory for each invocation. The controller writes one ZIP and a single JSON result. A crashed worker makes the run fail and the report retains results and captures already received.
+
+The Ant Python verification workflow checks isolated cases with one, two and four workers on Windows and Ubuntu. Its **ant-global-cross-runtime** artifact combines the Java Orders report and both Python reports. Extract the artifact and the inner `ant-global-report.zip`, then open `index.html`. Use **Runtime** for Java or Python and **Run scope** for a specific platform. **Input coverage** identifies missing report scopes.
+
 ## Use with a coding agent
 
 Ask the agent to follow [ant-testing](.agents/skills/ant-testing/SKILL.md), give it the behavior you want to verify, and have it run the new test and inspect the report.

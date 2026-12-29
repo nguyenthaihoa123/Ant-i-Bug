@@ -14,7 +14,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -41,6 +43,10 @@ final class ReportMerger {
     }
 
     static void merge(Path folder, Path output, Path historyPath) throws IOException {
+        merge(folder, output, historyPath, Set.of());
+    }
+
+    static void merge(Path folder, Path output, Path historyPath, Set<String> expectedScopes) throws IOException {
         output = output.toAbsolutePath().normalize();
         if (!zipName(output) || Files.exists(output, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Choose a new .zip output file");
@@ -50,7 +56,9 @@ final class ReportMerger {
             inputs = files.filter(ReportMerger::zipName)
                     .filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)).sorted().toList();
         }
-        if (inputs.isEmpty() && historyPath == null) throw new IOException("No portable Ant report ZIPs found in " + folder);
+        if (inputs.isEmpty() && historyPath == null && expectedScopes.isEmpty()) {
+            throw new IOException("No portable Ant report ZIPs found in " + folder);
+        }
 
         var reports = new LinkedHashMap<String, Evidence>();
         var groups = new LinkedHashMap<Group, RunBuilder>();
@@ -89,6 +97,18 @@ final class ReportMerger {
                 .put("uniqueArchives", reports.size()).put("duplicateArchives", inputs.size() - reports.size());
         result.set("runs", JSON.valueToTree(runs));
         result.set("changes", JSON.valueToTree(changes));
+        if (!expectedScopes.isEmpty()) {
+            var received = new TreeSet<String>();
+            for (var run : runs) {
+                if (run.cohort != null && expectedScopes.contains(run.cohort.scope)) received.add(run.cohort.scope);
+            }
+            var missing = new TreeSet<>(expectedScopes);
+            missing.removeAll(received);
+            var coverage = result.putObject("scopeCoverage").put("status", missing.isEmpty() ? "COMPLETE" : "INCOMPLETE");
+            coverage.set("expected", JSON.valueToTree(new TreeSet<>(expectedScopes)));
+            coverage.set("received", JSON.valueToTree(received));
+            coverage.set("missing", JSON.valueToTree(missing));
+        }
         var history = historyPath == null ? null : CiReportHistory.collect(historyPath, evidence);
         if (history != null) result.set("history", JSON.valueToTree(history.dashboard()));
         var writer = JSON.writerWithDefaultPrettyPrinter();

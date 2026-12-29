@@ -2,9 +2,9 @@ name: Ant Python verification
 
 on:
   push:
-    paths: ['python/**', '.github/workflows/ant-python.yml']
+    paths: ['python/**', 'ant-cli/**', 'ant-web/**', 'examples/**', 'ci/agent-demo.sh', 'ci/verify-cross-runtime-report.py', '.github/workflows/ant-python.yml']
   pull_request:
-    paths: ['python/**', '.github/workflows/ant-python.yml']
+    paths: ['python/**', 'ant-cli/**', 'ant-web/**', 'examples/**', 'ci/agent-demo.sh', 'ci/verify-cross-runtime-report.py', '.github/workflows/ant-python.yml']
   workflow_dispatch:
 
 permissions:
@@ -17,6 +17,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      ANT_REPORT_SCOPE: python-${{ matrix.os == 'windows-latest' && 'windows' || 'linux' }}
     defaults:
       run:
         working-directory: python
@@ -30,7 +32,7 @@ jobs:
           python -m pip install build
           python -m build --wheel
       - name: Install wheel
-        run: python -c "import pathlib, subprocess, sys; subprocess.check_call([sys.executable, '-m', 'pip', 'install', str(next(pathlib.Path('dist').glob('*.whl')))])"
+        run: python -c "import pathlib, subprocess, sys; subprocess.check_call([sys.executable, '-m', 'pip', 'install', str(next(pathlib.Path('dist').glob('*.whl'))) + '[parallel]'])"
       - name: Install Chromium and Linux dependencies
         if: runner.os == 'Linux'
         run: python -m playwright install --with-deps --only-shell chromium
@@ -39,8 +41,10 @@ jobs:
         run: python -m playwright install --only-shell chromium
       - name: Run framework and Orders tests
         run: python -m pytest -q
+      - name: Verify parallel isolation and worker crash reporting
+        run: python ci/verify_parallel.py
       - name: Verify JSON and offline reports
-        run: python ci/verify_report.py
+        run: python ci/verify_report.py --workers 2
       - name: Upload verified reports
         uses: actions/upload-artifact@v7
         with:
@@ -74,3 +78,81 @@ jobs:
           name: ant-python-quickstart
           path: ant-python-quickstart.zip
           if-no-files-found: error
+
+  java-orders:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ANT_REPORT_SCOPE: java-linux
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build Ant and package the CLI
+        run: mvn -B -ntp -f ant-reactor.xml -DskipTests install
+      - name: Install Chromium for Playwright
+        run: >-
+          mvn -B -ntp -f ant-web/pom.xml org.codehaus.mojo:exec-maven-plugin:3.8.0:java
+          -Dexec.mainClass=com.microsoft.playwright.CLI "-Dexec.args=install --with-deps chromium"
+      - name: Run Java Orders and export the report
+        run: |
+          sh ci/agent-demo.sh
+          mkdir -p target/cross-runtime-java
+          cp target/ant-agent-demo-*/ant-report.zip target/cross-runtime-java/ant-report.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ant-java-cross-runtime
+          path: target/cross-runtime-java/ant-report.zip
+          if-no-files-found: error
+
+  combined-report:
+    needs: [verify, java-orders]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Build and test the Java merger
+        run: mvn -B -ntp -f ant-reactor.xml -pl ant-cli -am package
+      - name: Download Python reports from this run
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          pattern: ant-python-reports-*
+          path: target/cross-runtime-inputs
+      - name: Download Java report from this run
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: ant-java-cross-runtime
+          path: target/cross-runtime-inputs/ant-java-cross-runtime
+      - name: Merge Java and Python reports
+        run: python ci/verify-cross-runtime-report.py prepare target/cross-runtime-inputs target/cross-runtime-output
+      - name: Publish the combined report
+        uses: actions/upload-artifact@v7
+        with:
+          name: ant-global-cross-runtime
+          path: target/cross-runtime-output/ant-global-report.zip
+          if-no-files-found: error
+      - name: Download the published dashboard
+        uses: actions/download-artifact@v8
+        with:
+          name: ant-global-cross-runtime
+          path: target/cross-runtime-download
+      - name: Install the offline dashboard verifier
+        run: |
+          python -m pip install 'playwright>=1.58,<2'
+          python -m playwright install --with-deps --only-shell chromium
+      - name: Open the downloaded dashboard offline
+        run: python ci/verify-cross-runtime-report.py verify target/cross-runtime-download target/cross-runtime-output

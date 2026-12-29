@@ -13,7 +13,7 @@ public final class AntCli {
     private static final String HELP = """
             ant-cli help | version
             ant-cli init <directory>
-            ant-cli report merge <directory> [--out=<file.zip>] [--history=<collection.json>]
+            ant-cli report merge <directory> [--out=<file.zip>] [--history=<collection.json>] [--expect-scopes=A,B]
             ant-cli generate <page|component|test> <Name> <directory>
             ant-cli test <directory> [--suite=A,B] [--exclude-suite=A] [--tags=smoke]
                          [--exclude-tags=slow] [--shard=1/2] [--rerun] [--allow-empty]
@@ -68,16 +68,25 @@ public final class AntCli {
     }
 
     private static void mergeReports(String[] args) throws IOException {
-        var options = new HashMap<String, Path>();
+        var options = new HashMap<String, String>();
         for (int index = 3; index < args.length; index++) {
             var pair = args[index].split("=", 2);
-            if (pair.length != 2 || pair[1].isBlank() || !Set.of("--out", "--history").contains(pair[0])
-                    || options.putIfAbsent(pair[0], Path.of(pair[1])) != null) {
-                throw new IllegalArgumentException("Expected --out=<file.zip> or --history=<collection.json> once");
+            if (pair.length != 2 || pair[1].isBlank() || !Set.of("--out", "--history", "--expect-scopes").contains(pair[0])
+                    || options.putIfAbsent(pair[0], pair[1]) != null) {
+                throw new IllegalArgumentException("Expected --out, --history or --expect-scopes once, with a value");
             }
         }
-        Path output = options.getOrDefault("--out", Path.of("ant-global-report.zip"));
-        ReportMerger.merge(Path.of(args[2]), output, options.get("--history"));
+        Path output = Path.of(options.getOrDefault("--out", "ant-global-report.zip"));
+        Path history = options.containsKey("--history") ? Path.of(options.get("--history")) : null;
+        var expectedScopes = new TreeSet<String>();
+        if (options.containsKey("--expect-scopes")) {
+            for (String scope : options.get("--expect-scopes").split(",", -1)) {
+                if (!TAG.matcher(scope).matches() || !expectedScopes.add(scope)) {
+                    throw new IllegalArgumentException("Expected unique comma-separated report scopes");
+                }
+            }
+        }
+        ReportMerger.merge(Path.of(args[2]), output, history, expectedScopes);
         System.out.println(output.toAbsolutePath().normalize());
     }
 

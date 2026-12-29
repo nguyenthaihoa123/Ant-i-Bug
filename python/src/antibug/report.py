@@ -14,6 +14,7 @@ class Case:
     nodeid: str
     name: str
     platform: str = "PYTHON"
+    worker: str = ""
     duration: float = 0
     status: str | None = None
     error_type: str = ""
@@ -32,12 +33,13 @@ class Report:
         self.cases: dict[str, Case] = {}
         self.collection_errors = 0
         self.failed_phases = 0
+        self.worker_errors: set[str] = set()
 
     def write(self, exit_code: int) -> None:
         rows = []
         files = {}
         cases = []
-        for case in self.cases.values():
+        for case in sorted(self.cases.values(), key=lambda case: case.nodeid):
             if case.status is None:
                 continue
             index = len(cases) + 1
@@ -54,7 +56,7 @@ class Report:
                 "id": case.nodeid, "name": case.name, "suite": case.nodeid.split("::", 1)[0],
                 "status": case.status, "platform": case.platform, "environment": "Default",
                 "attempts": 1, "recovered": False, "durationMs": round(case.duration * 1000),
-                "errorType": case.error_type, "anchor": anchor,
+                "errorType": case.error_type, "anchor": anchor, "worker": case.worker,
             })
             rows.append(
                 f'<details id="{anchor}" {"open" if case.status == "FAIL" else ""}>'
@@ -71,15 +73,20 @@ class Report:
         }
         run = {
             "runId": self.run_id, "report": "index.html", "started": len(cases),
-            "passed": counts["passed"], "failures": counts["failed"] + self.collection_errors,
+            "passed": counts["passed"], "failures": max(
+                counts["failed"] + self.collection_errors, len(self.worker_errors)
+            ),
             "skipped": counts["skipped"], "aborted": 0, "exitCode": exit_code,
+            "workerErrors": sorted(self.worker_errors),
         }
+        github_run = os.getenv("GITHUB_RUN_ID")
+        group = f"{github_run}.{_setting('GITHUB_RUN_ATTEMPT', '1')}" if github_run else self.run_id
         manifest = {
             "schemaVersion": 1,
             "project": _setting("ANT_REPORT_PROJECT", _setting("GITHUB_REPOSITORY", "Ant Python")),
             "branch": _setting("ANT_REPORT_BRANCH", _setting("GITHUB_REF_NAME", "")),
             "commit": _setting("ANT_REPORT_COMMIT", _setting("GITHUB_SHA", "")),
-            "group": _setting("ANT_REPORT_GROUP", self.run_id),
+            "group": _setting("ANT_REPORT_GROUP", group),
             "scope": _setting("ANT_REPORT_SCOPE", "python"),
             "environment": "Default",
             "startedAt": self.started_at,
@@ -114,7 +121,7 @@ figure {{ margin:1rem 0; }} strong {{ margin-right:.45rem; }}
 .PASS {{ color:light-dark(#14613e,#94e5bb); }} .FAIL {{ color:light-dark(#9d2529,#ffa8a5); }}
 </style>
 <main><h1>Ant Test Report</h1><p>Run {self.run_id} · Exit code {exit_code}</p>
-<p>Collection errors: {self.collection_errors}</p>
+<p>Collection errors: {self.collection_errors} · Worker errors: {len(self.worker_errors)}</p>
 <section class="totals" aria-label="Test totals">{cards}</section>
 <h2>Test cases</h2>{body}</main></html>"""
         payload = json.dumps(result, ensure_ascii=True, indent=2).encode("utf-8")
