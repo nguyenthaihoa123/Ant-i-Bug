@@ -1,0 +1,76 @@
+name: Ant Python verification
+
+on:
+  push:
+    paths: ['python/**', '.github/workflows/ant-python.yml']
+  pull_request:
+    paths: ['python/**', '.github/workflows/ant-python.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Build wheel
+        run: |
+          python -m pip install build
+          python -m build --wheel
+      - name: Install wheel
+        run: python -c "import pathlib, subprocess, sys; subprocess.check_call([sys.executable, '-m', 'pip', 'install', str(next(pathlib.Path('dist').glob('*.whl')))])"
+      - name: Install Chromium and Linux dependencies
+        if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps --only-shell chromium
+      - name: Install Chromium on Windows
+        if: runner.os == 'Windows'
+        run: python -m playwright install --only-shell chromium
+      - name: Run framework and Orders tests
+        run: python -m pytest -q
+      - name: Verify JSON and offline reports
+        run: python ci/verify_report.py
+      - name: Upload verified reports
+        uses: actions/upload-artifact@v7
+        with:
+          name: ant-python-reports-${{ runner.os }}
+          path: |
+            python/artifacts/*-ant-report.zip
+            python/artifacts/*/cli-result.json
+          if-no-files-found: error
+      - name: Download report artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ant-python-reports-${{ runner.os }}
+          path: python/downloaded
+      - name: Match downloaded ZIP and JSON with the offline-verified originals
+        run: >
+          python -c "from pathlib import Path;
+          generated = Path('artifacts'); downloaded = Path('downloaded');
+          names = ('quickstart', 'negative', 'capture-off');
+          files = [Path(f'{name}-ant-report.zip') for name in names] +
+          [Path(name) / 'cli-result.json' for name in names];
+          assert all((generated / file).read_bytes() == (downloaded / file).read_bytes() for file in files);
+          print('All three ZIP and JSON pairs match the offline-verified originals.')"
+      - name: Build Quickstart source ZIP
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: git archive --format=zip --output=ant-python-quickstart.zip HEAD:python
+      - name: Upload Quickstart
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ant-python-quickstart
+          path: ant-python-quickstart.zip
+          if-no-files-found: error

@@ -4,6 +4,8 @@
 
 Ant Framework is a Java 21 toolkit for automated web, REST API, database, and mobile testing. Build Ant from source and run the Quickstart against a local Web and REST API fixture.
 
+For pytest-based Web and REST API automation, use [Ant for Python](python/README.md).
+
 ## Components
 
 | Component | Purpose |
