@@ -46,6 +46,7 @@ jobs:
       - name: Verify JSON and offline reports
         run: python ci/verify_report.py --workers 2
       - name: Upload verified reports
+        id: upload-verified-reports
         uses: actions/upload-artifact@v7
         with:
           name: ant-python-reports-${{ runner.os }}
@@ -56,7 +57,7 @@ jobs:
       - name: Download report artifact
         uses: actions/download-artifact@v8
         with:
-          name: ant-python-reports-${{ runner.os }}
+          artifact-ids: ${{ steps.upload-verified-reports.outputs.artifact-id }}
           path: python/downloaded
       - name: Match downloaded ZIP and JSON with the offline-verified originals
         run: >
