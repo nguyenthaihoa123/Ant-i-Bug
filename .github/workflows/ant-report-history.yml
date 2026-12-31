@@ -71,6 +71,18 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Download the uploaded ZIP
+        id: download-history
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ steps.report.outputs.artifact-id }}
+          path: ${{ runner.temp }}/ant-history-download
+          skip-decompress: true
+      - name: Wait for the history ZIP to become available
+        if: steps.download-history.outcome == 'failure'
+        run: sleep 10
+      - name: Retry history ZIP download by artifact ID
+        if: steps.download-history.outcome == 'failure'
         uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ steps.report.outputs.artifact-id }}

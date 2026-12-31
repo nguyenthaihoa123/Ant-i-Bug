@@ -70,6 +70,18 @@ jobs:
             python/artifacts/*/cli-result.json
           if-no-files-found: error
       - name: Download report artifact
+        id: download-verified-reports
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ steps.upload-verified-reports.outputs.artifact-id }}
+          path: python/downloaded
+      - name: Wait for the report artifact to become available
+        if: steps.download-verified-reports.outcome == 'failure'
+        shell: bash
+        run: sleep 10
+      - name: Retry report download by artifact ID
+        if: steps.download-verified-reports.outcome == 'failure'
         uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ steps.upload-verified-reports.outputs.artifact-id }}
@@ -190,7 +202,7 @@ jobs:
         run: python ci/verify-cross-runtime-report.py verify target/cross-runtime-download target/cross-runtime-output
 
   history-preview:
-    if: github.event_name == 'push' && github.ref_name == 'ant-python-report-history'
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref_name == 'ant-python-report-history' }}
     needs: [verify, java-orders]
     permissions:
       actions: read
