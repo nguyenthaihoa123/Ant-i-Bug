@@ -19,6 +19,9 @@ WORKFLOWS = {
     "ant.yml": ("Ant verification", 2, "smoke"),
     "ant-quickstart.yml": ("Ant Quickstart", 1, "quickstart"),
 }
+CROSS_RUNTIME_FILE = "ant-python.yml"
+CROSS_RUNTIME_WORKFLOW = "Ant Python verification"
+CROSS_RUNTIME_SCOPES = ("java-linux", "python-linux", "python-windows")
 WINDOW = timedelta(days=30)
 MAX_DOWNLOAD = 64 * 1024 * 1024
 
@@ -105,9 +108,10 @@ def previous_snapshot(api, repo, branch):
         if workflow_run.get("head_branch") != branch:
             continue
         run = api.get(f"/runs/{workflow_run['id']}")
-        expected = "ant-report-history.yml" if branch == "main" else "ant.yml"
+        expected = {"ant-report-history.yml"} if branch == "main" else {"ant.yml", CROSS_RUNTIME_FILE}
+        path = run.get("path", "").split("@")[0]
         if (run.get("head_repository") or {}).get("full_name") != repo or (
-                run.get("path", "").split("@")[0] != ".github/workflows/" + expected):
+                path not in {".github/workflows/" + file for file in expected}):
             continue
         data = api.artifact(artifact, name)
         if data is not None:
@@ -118,7 +122,8 @@ def previous_snapshot(api, repo, branch):
 def discover(api, repo, branch, as_of, preview_sha):
     inputs = []
     selected = {}
-    for file, (workflow, count, kind) in WORKFLOWS.items():
+    definitions = {**WORKFLOWS, CROSS_RUNTIME_FILE: (CROSS_RUNTIME_WORKFLOW, 1, "cross-runtime")}
+    for file, (workflow, count, kind) in definitions.items():
         start = as_of - WINDOW
         while start < as_of:
             # Bound the API search and permit an overlap at the timestamp boundary.
@@ -153,6 +158,13 @@ def make_inputs(api, run, workflow, count, kind, branch, artifacts):
             "startedAt": execution.get("run_started_at") or execution["created_at"],
             "conclusion": execution["conclusion"], "expectedShards": count,
         }
+        if kind == "cross-runtime":
+            for scope in CROSS_RUNTIME_SCOPES:
+                name = f"ant-ci-{scope}-a{attempt}.zip"
+                item = active_artifacts.get(name)
+                scoped = {**source, "key": {**source["key"], "scope": scope}}
+                inputs.append((scoped, {1: item} if item else {}))
+            continue
         matches = {}
         for shard in range(1, count + 1):
             name = f"ant-ci-{kind}-a{attempt}-s{shard}.zip"
@@ -164,7 +176,14 @@ def make_inputs(api, run, workflow, count, kind, branch, artifacts):
     return inputs
 
 
-def ready(inputs, sha):
+def ready(inputs, sha, preview_source="java"):
+    if preview_source == "cross-runtime":
+        matched = {}
+        for source, artifacts in inputs:
+            key = source["key"]
+            if source["commit"] == sha and key["workflow"] == CROSS_RUNTIME_WORKFLOW and 1 in artifacts:
+                matched.setdefault((key["runId"], key["attempt"]), set()).add(key["scope"])
+        return any(scopes == set(CROSS_RUNTIME_SCOPES) for scopes in matched.values())
     return all(any(source["commit"] == sha and source["key"]["workflow"] == workflow
                    and len(artifacts) == expected for source, artifacts in inputs)
                for workflow, expected, _ in WORKFLOWS.values())
@@ -193,13 +212,13 @@ def collect(args, api):
     inputs = discover(api, args.repo, args.branch, as_of, args.preview_sha)
     if args.preview_sha:
         for _ in range(6):
-            if ready(inputs, args.preview_sha):
+            if ready(inputs, args.preview_sha, args.preview_source):
                 break
             sleep(15)
             as_of = datetime.now(timezone.utc)
             inputs = discover(api, args.repo, args.branch, as_of, args.preview_sha)
-        if not ready(inputs, args.preview_sha):
-            raise ValueError("The two source workflows did not publish their expected smoke and Quickstart ZIPs")
+        if not ready(inputs, args.preview_sha, args.preview_source):
+            raise ValueError(f"Missing expected CI report ZIPs for the {args.preview_source} preview")
     previous = previous_snapshot(api, args.repo, args.branch)
     folder = args.output / "inputs"
     folder.mkdir(parents=True, exist_ok=False)
@@ -214,7 +233,9 @@ def collect(args, api):
             if name == "ant-report.zip" and not matches_legacy_quickstart(data, args.repo, source, shard):
                 print(f"Skipped older Quickstart artifact {artifact['id']} without a matching manifest.")
                 continue
-            filename = f"{source['key']['runId']}-a{source['key']['attempt']}-s{shard}.zip"
+            key = source["key"]
+            scope = f"-{key['scope']}" if key.get("scope") else ""
+            filename = f"{key['runId']}-a{key['attempt']}{scope}-s{shard}.zip"
             (folder / filename).write_bytes(data)
             files[shard] = filename
         collected.append({"source": source, "archives": files})
@@ -230,6 +251,7 @@ if __name__ == "__main__":
     parser.add_argument("--repo", required=True)
     parser.add_argument("--branch", required=True)
     parser.add_argument("--preview-sha")
+    parser.add_argument("--preview-source", choices=("java", "cross-runtime"), default="java")
     args = parser.parse_args()
     try:
         collect(args, Actions(args.repo, os.environ["GH_TOKEN"]))

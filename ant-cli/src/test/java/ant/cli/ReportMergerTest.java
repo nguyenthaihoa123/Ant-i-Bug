@@ -144,6 +144,75 @@ class ReportMergerTest {
         }
     }
 
+    @Test void tracksRuntimeScopesAcrossAttemptsAndExpiresThemAtThirtyDays() throws IOException {
+        Path input = Files.createDirectory(temp.resolve("mixed-input"));
+        Path empty = Files.createDirectory(temp.resolve("mixed-empty"));
+        Path context = temp.resolve("mixed.json");
+        var sources = new java.util.ArrayList<CiReportHistory.Input>();
+        for (String scope : List.of("java-linux", "python-linux", "python-windows")) {
+            var payload = result("201.1", 1, 1, 1, "same-case", scope.equals("python-linux") ? "FAIL" : "PASS", "main");
+            ((ObjectNode) payload.path("manifest")).put("scope", scope);
+            String file = scope + ".zip";
+            write(input.resolve(file), payload, null);
+            sources.add(runtimeSource(1, scope, file));
+        }
+        var fix = result("201.2", 2, 1, 1, "same-case", "PASS", "main");
+        ((ObjectNode) fix.path("manifest")).put("scope", "python-linux");
+        write(input.resolve("fixed.zip"), fix, null);
+        sources.add(runtimeSource(2, "python-linux", "fixed.zip"));
+        sources.add(runtimeSource(2, "python-windows", null));
+        sources.add(runtimeSource(2, "java-linux", null));
+        Path first = temp.resolve("mixed.zip");
+        JSON.writeValue(context.toFile(), new CiReportHistory.Context(1, "orders", "main",
+                "2026-12-02T00:00:00Z", sources, null));
+        ReportMerger.merge(input, first, context);
+        CiReportHistory.Snapshot previous;
+        try (var archive = new ZipFile(first.toFile())) {
+            previous = JSON.readValue(archive.getInputStream(archive.getEntry("history.json")),
+                    CiReportHistory.Snapshot.class);
+            var rows = JSON.readTree(archive.getInputStream(archive.getEntry("global-result.json"))).at("/history/runs");
+            assertEquals(6, rows.size());
+            assertEquals("UNAVAILABLE", rows.at("/3/status").asText());
+            assertEquals("FIXED", rows.at("/4/cases/0/change").asText());
+            assertEquals("UNAVAILABLE", rows.at("/5/status").asText());
+        }
+        JSON.writeValue(context.toFile(), new CiReportHistory.Context(1, "orders", "main",
+                "2026-12-02T00:00:00Z", sources, previous));
+        Path repeat = temp.resolve("mixed-repeat.zip");
+        ReportMerger.merge(input, repeat, context);
+        try (var archive = new ZipFile(repeat.toFile())) {
+            var snapshot = JSON.readValue(archive.getInputStream(archive.getEntry("history.json")),
+                    CiReportHistory.Snapshot.class);
+            assertEquals(previous, snapshot);
+        }
+        Path retained = temp.resolve("mixed-retained.zip");
+        JSON.writeValue(context.toFile(), new CiReportHistory.Context(1, "orders", "main",
+                "2026-12-31T00:00:00Z", List.of(), previous));
+        ReportMerger.merge(empty, retained, context);
+        try (var archive = new ZipFile(retained.toFile())) {
+            var rows = JSON.readTree(archive.getInputStream(archive.getEntry("global-result.json"))).at("/history/runs");
+            assertEquals(6, rows.size());
+            assertTrue(rows.at("/1/cases/0/report").isNull());
+            assertEquals("FAIL", rows.at("/1/status").asText());
+        }
+        Path evicted = temp.resolve("mixed-evicted.zip");
+        JSON.writeValue(context.toFile(), new CiReportHistory.Context(1, "orders", "main",
+                "2027-01-01T00:00:00Z", List.of(), previous));
+        ReportMerger.merge(empty, evicted, context);
+        try (var archive = new ZipFile(evicted.toFile())) {
+            var rows = JSON.readTree(archive.getInputStream(archive.getEntry("global-result.json"))).at("/history/runs");
+            assertEquals(3, rows.size());
+            assertEquals(2, rows.at("/0/source/key/attempt").asInt());
+        }
+    }
+
+    private static CiReportHistory.Input runtimeSource(int attempt, String scope, String file) {
+        var key = new CiReportHistory.RunKey("Ant Python verification", 201, attempt, scope);
+        var source = new CiReportHistory.Source(key, "main", "commit-" + attempt,
+                "2026-12-0" + attempt + "T00:00:00Z", "success", 1);
+        return new CiReportHistory.Input(source, file == null ? Map.of() : Map.of(1, file));
+    }
+
     private static CiReportHistory.Input source(String workflow, long id, int day, int expected, String file) {
         var source = new CiReportHistory.Source(new CiReportHistory.RunKey(workflow, id, 1), "main", "commit-" + day,
                 "2026-12-0" + day + "T00:00:00Z", "success", expected);

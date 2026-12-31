@@ -78,6 +78,8 @@ Each worker owns its browser. Each case gets a browser context and API client. S
 
 The Ant Python verification workflow checks isolated cases with one, two and four workers on Windows and Ubuntu. Its **ant-global-cross-runtime** artifact combines the Java Orders report and both Python reports. Extract the artifact and the inner `ant-global-report.zip`, then open `index.html`. Use **Runtime** for Java or Python and **Run scope** for a specific platform. **Input coverage** identifies missing report scopes.
 
+For results across runs, open **Ant Global Report history** in GitHub Actions and download `ant-global-report-history.zip`. Extract it and open `index.html` offline. The History view retains 30 days of recorded results and shows whether a source report is missing or its evidence has expired. [CI report history](../ant-cli/README.md#track-ci-report-history)
+
 ## Use with a coding agent
 
 Ask the agent to follow [ant-testing](.agents/skills/ant-testing/SKILL.md), give it the behavior you want to verify, and have it run the new test and inspect the report.

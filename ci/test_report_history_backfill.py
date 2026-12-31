@@ -34,3 +34,28 @@ class QuickstartBackfillTest(unittest.TestCase):
         with ZipFile(stream, "w") as archive:
             archive.writestr("result.json", json.dumps(data))
         return collector.matches_legacy_quickstart(stream.getvalue(), "owner/repo", source, 1)
+
+
+class CrossRuntimeHistoryTest(unittest.TestCase):
+    def test_partial_rerun_does_not_reuse_previous_attempt_artifacts(self):
+        class Actions:
+            def get(self, path):
+                assert path == "/runs/100/attempts/1"
+                return {"created_at": "2026-12-01T00:00:00Z", "conclusion": "failure"}
+
+        run = {"id": 100, "run_attempt": 2, "head_sha": "commit",
+               "created_at": "2026-12-02T00:00:00Z", "conclusion": "success"}
+        artifacts = [{"id": index, "name": f"ant-ci-{scope}-a1.zip", "expired": False}
+                     for index, scope in enumerate(collector.CROSS_RUNTIME_SCOPES, 1)]
+        artifacts.append({"id": 4, "name": "ant-ci-python-linux-a2.zip", "expired": False})
+        rows = collector.make_inputs(Actions(), run, collector.CROSS_RUNTIME_WORKFLOW,
+                                     1, "cross-runtime", "main", artifacts)
+        self.assertEqual(6, len(rows))
+        lookups = {(row["key"]["attempt"], row["key"]["scope"]): files for row, files in rows}
+        self.assertEqual(4, lookups[(2, "python-linux")][1]["id"])
+        self.assertEqual({}, lookups[(2, "python-windows")])
+        self.assertEqual({}, lookups[(2, "java-linux")])
+        self.assertTrue(collector.ready(rows, "commit", "cross-runtime"))
+        split = [(source, files) for source, files in rows if not (
+            source["key"]["attempt"] == 1 and source["key"]["scope"] == "python-linux")]
+        self.assertFalse(collector.ready(split, "commit", "cross-runtime"))

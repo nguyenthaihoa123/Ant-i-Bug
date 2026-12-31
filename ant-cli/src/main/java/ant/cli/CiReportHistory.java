@@ -19,7 +19,14 @@ final class CiReportHistory {
     private static final int WINDOW_DAYS = 30;
     private static final ReportArchive.Counts ZERO = new ReportArchive.Counts(0, 0, 0, 0, 0, 0);
 
-    record RunKey(String workflow, long runId, int attempt) {}
+    record RunKey(String workflow, long runId, int attempt, String scope) {
+        RunKey {
+            if (scope == null) scope = "";
+        }
+        RunKey(String workflow, long runId, int attempt) {
+            this(workflow, runId, attempt, "");
+        }
+    }
     record Source(RunKey key, String branch, String commit, String startedAt, String conclusion, int expectedShards) {}
     record Input(Source source, Map<Integer, String> archives) {}
     record Context(int schemaVersion, String repo, String branch, String asOf, List<Input> inputs, Snapshot previous) {}
@@ -72,7 +79,8 @@ final class CiReportHistory {
         ordered.sort(Comparator.comparing((Entry row) -> Instant.parse(row.run.source.startedAt))
                 .thenComparing(row -> row.run.source.key.workflow)
                 .thenComparingLong(row -> row.run.source.key.runId)
-                .thenComparingInt(row -> row.run.source.key.attempt));
+                .thenComparingInt(row -> row.run.source.key.attempt)
+                .thenComparing(row -> row.run.source.key.scope));
         var snapshot = new Snapshot(1, context.repo, context.branch, context.asOf,
                 ordered.stream().map(Entry::run).toList());
         var previousOutcomes = new HashMap<CaseIdentity, String>();
@@ -119,6 +127,7 @@ final class CiReportHistory {
             if (manifest == null || !repo.equals(manifest.project()) || !source.branch.equals(manifest.branch())
                     || !source.commit.equals(manifest.commit()) || manifest.shard() != shard
                     || manifest.expectedShards() != source.expectedShards
+                    || (!source.key.scope.isEmpty() && !source.key.scope.equals(manifest.scope()))
                     || !manifest.group().equals(source.key.runId + "." + source.key.attempt)) {
                 throw new IOException("Report manifest does not match workflow provenance " + file.getValue());
             }

@@ -1,7 +1,7 @@
 name: Ant Global Report history
 "on":
   workflow_run:
-    workflows: [Ant verification, Ant Quickstart from source]
+    workflows: [Ant verification, Ant Quickstart from source, Ant Python verification]
     types: [completed]
     branches: [main]
   schedule:
@@ -12,6 +12,9 @@ name: Ant Global Report history
       preview-sha:
         type: string
         required: true
+      preview-source:
+        type: string
+        default: java
 
 permissions:
   actions: read
@@ -48,11 +51,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PREVIEW_SHA: ${{ inputs.preview-sha }}
+          PREVIEW_SOURCE: ${{ inputs.preview-source }}
         run: |
           work="$RUNNER_TEMP/ant-history"
           set --
           if [ -n "$PREVIEW_SHA" ]; then
-            set -- --preview-sha "$PREVIEW_SHA"
+            set -- --preview-sha "$PREVIEW_SHA" --preview-source "$PREVIEW_SOURCE"
           fi
           python3 ci/collect-report-history.py "$work" --repo "$GITHUB_REPOSITORY" --branch "$GITHUB_REF_NAME" "$@"
           java -jar ant-cli/target/ant-cli-1.0.0.jar report merge "$work/inputs" \
@@ -72,31 +76,27 @@ jobs:
           artifact-ids: ${{ steps.report.outputs.artifact-id }}
           path: ${{ runner.temp }}/ant-history-download
           skip-decompress: true
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install Chromium for offline verification
+        run: |
+          python -m pip install 'playwright>=1.58,<2'
+          python -m playwright install --with-deps --only-shell chromium
       - name: Verify the uploaded history dashboard offline
         env:
           REPORT_SHA256: ${{ steps.report.outputs.artifact-digest }}
           REPORT_URL: ${{ steps.report.outputs.artifact-url }}
           PREVIEW_SHA: ${{ inputs.preview-sha }}
+          PREVIEW_SOURCE: ${{ inputs.preview-source }}
         run: |
           work="$RUNNER_TEMP/ant-history-download"
           report="$work/ant-global-report-history.zip"
           printf '%s  %s\n' "$REPORT_SHA256" "$report" | sha256sum -c
           python3 -m zipfile -e "$report" "$work/extracted"
-          python3 ci/verify-report-history.py "$work/extracted"
-          docker run --rm --network none \
-            --mount "type=bind,source=$work/extracted,target=/report,readonly" \
-            --entrypoint sh mcr.microsoft.com/playwright:v1.64.0-noble -ec '
-              chrome=$(find /ms-playwright -type f -name chrome | head -n 1)
-              test -n "$chrome"
-              "$chrome" --headless --no-sandbox --disable-dev-shm-usage --dump-dom file:///report/index.html
-            ' > "$work/dashboard.html"
-          grep -Eq 'id="show-history"[^>]+aria-pressed="true"' "$work/dashboard.html"
-          if [ -n "$PREVIEW_SHA" ]; then
-            grep -Eq '<strong>Ant verification #[0-9]+' "$work/dashboard.html"
-            grep -Eq '<strong>Ant Quickstart #[0-9]+' "$work/dashboard.html"
-          fi
+          python ci/verify-report-history.py "$work/extracted" --browser
           cp "$work/extracted/history.json" "$work/ant-report-history-$GITHUB_REF_NAME.json"
-          printf '[Download the offline history dashboard](%s)\n\nSHA-256 `%s`\n' \
+          printf '[Download the offline history dashboard](%s)\n\nSHA-256 %s\n' \
             "$REPORT_URL" "$REPORT_SHA256" >> "$GITHUB_STEP_SUMMARY"
       - name: Retain the verified history snapshot
         uses: actions/upload-artifact@v7

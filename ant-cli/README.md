@@ -85,7 +85,7 @@ For local runs, set `ANT_REPORT_PROJECT` and `ANT_REPORT_BRANCH` before running 
 2. Choose a successful run on `main` and download **ant-global-report-history.zip** from **Artifacts** or the run summary.
 3. Extract the ZIP and open `index.html`. Keep the extracted folder together to follow shard and screenshot links offline.
 
-**History** opens by default. Use the filters to track a test across workflow runs, or expand a run to inspect its cases. **Overview** summarizes reports with source ZIPs included in the download. The dashboard displays the CI conclusion separately from the test outcome.
+**History** opens by default. Filter by workflow, runtime, operating system, date, environment, platform, or case. Expand a row to inspect cases and open available evidence. **Overview** summarizes the source ZIPs included in the download. The dashboard displays the CI conclusion separately from the test outcome.
 
 | Status | Meaning |
 | --- | --- |
@@ -94,7 +94,7 @@ For local runs, set `ANT_REPORT_PROJECT` and `ANT_REPORT_BRANCH` before running 
 | **Evidence expired** | The snapshot still has the test outcomes, but the source ZIP for the shard is unavailable. |
 | **Fixed** | The same case passed after an observed failure in a comparable run. |
 
-The collector runs after Ant verification or Ant Quickstart completes on `main`, including failed runs whose test jobs uploaded a report. The daily run reconciles missed events. A maintainer can use **Run workflow** on `main` to refresh the report manually.
+The collector runs after Ant verification, Ant Quickstart or Ant Python verification completes on `main`, including failed runs whose jobs published a test report. Ant Python verification provides Java Orders, Python Windows and Python Linux reports from its regular test suites. Each run attempt records its own reports. A partial rerun shows missing reports for jobs it did not run. The daily run reconciles missed events. A maintainer can use **Run workflow** on `main` to refresh the report manually.
 
 `history.json` holds the rolling 30-day snapshot. `global-result.json` holds the dashboard data. Source ZIPs are retained for seven days in Actions. The first collection can import available reports with matching manifests, and later snapshots carry their case outcomes forward for the rest of the 30-day window. Save the downloaded ZIP to retain a copy outside GitHub's artifact retention.
 

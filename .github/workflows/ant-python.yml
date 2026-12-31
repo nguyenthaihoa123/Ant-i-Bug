@@ -2,7 +2,7 @@ name: Ant Python verification
 
 on:
   push:
-    paths: ['python/**', 'ant-cli/**', 'ant-web/**', 'examples/**', 'ci/agent-demo.sh', 'ci/verify-cross-runtime-report.py', '.github/workflows/ant-python.yml']
+    paths: ['python/**', 'ant-cli/**', 'ant-web/**', 'examples/**', 'ci/agent-demo.sh', 'ci/*report-history*.py', 'ci/verify-cross-runtime-report.py', '.github/workflows/ant-python.yml', '.github/workflows/ant-report-history.yml']
   pull_request:
     paths: ['python/**', 'ant-cli/**', 'ant-web/**', 'examples/**', 'ci/agent-demo.sh', 'ci/verify-cross-runtime-report.py', '.github/workflows/ant-python.yml']
   workflow_dispatch:
@@ -40,7 +40,22 @@ jobs:
         if: runner.os == 'Windows'
         run: python -m playwright install --only-shell chromium
       - name: Run framework and Orders tests
-        run: python -m pytest -q
+        run: ant run --output history-report -- -n 2 -q
+      - name: Stage the Python report for history
+        if: always() && github.event_name != 'pull_request'
+        shell: pwsh
+        run: |
+          if (Test-Path -LiteralPath 'history-report/ant-report.zip') {
+            Copy-Item -LiteralPath 'history-report/ant-report.zip' -Destination "history-report/ant-ci-$env:ANT_REPORT_SCOPE-a$env:GITHUB_RUN_ATTEMPT.zip"
+          }
+      - name: Publish the Python report for history
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          path: python/history-report/ant-ci-*.zip
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Verify parallel isolation and worker crash reporting
         run: python ci/verify_parallel.py
       - name: Verify JSON and offline reports
@@ -99,8 +114,24 @@ jobs:
           mvn -B -ntp -f ant-web/pom.xml org.codehaus.mojo:exec-maven-plugin:3.8.0:java
           -Dexec.mainClass=com.microsoft.playwright.CLI "-Dexec.args=install --with-deps chromium"
       - name: Run Java Orders and export the report
+        run: sh ci/agent-demo.sh
+      - name: Stage the Java report for history
+        if: always() && github.event_name != 'pull_request'
         run: |
-          sh ci/agent-demo.sh
+          set -- target/ant-agent-demo-*/ant-report.zip
+          if [ "$#" -eq 1 ] && [ -f "$1" ]; then
+            cp "$1" "$RUNNER_TEMP/ant-ci-java-linux-a$GITHUB_RUN_ATTEMPT.zip"
+          fi
+      - name: Publish the Java report for history
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/ant-ci-java-linux-a${{ github.run_attempt }}.zip
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Stage the Java report for the combined dashboard
+        run: |
           mkdir -p target/cross-runtime-java
           cp target/ant-agent-demo-*/ant-report.zip target/cross-runtime-java/ant-report.zip
       - uses: actions/upload-artifact@v7
@@ -157,3 +188,14 @@ jobs:
           python -m playwright install --with-deps --only-shell chromium
       - name: Open the downloaded dashboard offline
         run: python ci/verify-cross-runtime-report.py verify target/cross-runtime-download target/cross-runtime-output
+
+  history-preview:
+    if: github.event_name == 'push' && github.ref_name == 'ant-python-report-history'
+    needs: [verify, java-orders]
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/ant-report-history.yml
+    with:
+      preview-sha: ${{ github.sha }}
+      preview-source: cross-runtime

@@ -67,6 +67,8 @@
   <div id="history" hidden>
     <div class="filters">
       <label>Workflow <select id="history-workflow"><option value="">All workflows</option></select></label>
+      <label>Runtime <select id="history-runtime"><option value="">All runtimes</option></select></label>
+      <label>Operating system <select id="history-os"><option value="">All operating systems</option></select></label>
       <label>From <input type="date" id="history-from"></label>
       <label>To <input type="date" id="history-to"></label>
       <label>Environment <select id="history-environment"><option value="">All</option></select></label>
@@ -219,12 +221,17 @@
     const {runs, windowDays, asOf} = data.history;
     const tabs = byId("report-tabs"), overview = byId("overview"), history = byId("history");
     const overviewButton = byId("show-overview"), historyButton = byId("show-history");
-    const [workflow, from, to, environment, platform, search] =
-      ["workflow", "from", "to", "environment", "platform", "case"].map(name => byId("history-" + name));
+    const [workflow, runtime, os, from, to, environment, platform, search] =
+      ["workflow", "runtime", "os", "from", "to", "environment", "platform", "case"].map(name => byId("history-" + name));
     const day = time => new Date(time).toISOString().slice(0, 10);
-    const sourceLabel = source => source.key.workflow + " #" + source.key.runId + " · Attempt " + source.key.attempt;
+    const sourceRuntime = source => source.key.scope?.startsWith("python-") ? "Python" : "Java";
+    const sourceOS = source => source.key.scope?.endsWith("-windows") ? "Windows"
+      : source.key.scope?.endsWith("-linux") ? "Linux" : "Unspecified";
+    const sourceLabel = source => source.key.workflow + " #" + source.key.runId + " · Attempt " + source.key.attempt
+      + (source.key.scope ? " · " + sourceRuntime(source) + " " + sourceOS(source) : "");
     const values = runs.flatMap(run => run.cases.map(entry => entry.test));
     for (const [select, choices] of [[workflow, runs.map(run => run.source.key.workflow)],
+      [runtime, runs.map(run => sourceRuntime(run.source))], [os, runs.map(run => sourceOS(run.source))],
       [environment, values.map(test => test.environment)], [platform, values.map(test => test.platform)]]) {
       for (const choice of [...new Set(choices.filter(Boolean))].sort()) select.add(new Option(choice, choice));
     }
@@ -243,6 +250,8 @@
       const matching = runs.filter(run => {
         const date = day(run.source.startedAt);
         return (!workflow.value || run.source.key.workflow === workflow.value)
+          && (!runtime.value || sourceRuntime(run.source) === runtime.value)
+          && (!os.value || sourceOS(run.source) === os.value)
           && (!from.value || date >= from.value) && (!to.value || date <= to.value);
       }).map(run => {
         const cases = run.cases.filter(({test}) => (!environment.value || test.environment === environment.value)
@@ -282,12 +291,14 @@
         row.insertCell().textContent = cases.length ? totals.recovered + " / " + totals.retries : "—";
         const detailsCell = row.insertCell();
         if (run.missingShards.length) {
-          detailsCell.append(node("small", "Missing " + (run.missingShards.length === 1 ? "shard " : "shards ")
-            + run.missingShards.join(", ")), node("br"));
+          const missing = source.key.scope ? "Missing report" :
+            "Missing " + (run.missingShards.length === 1 ? "shard " : "shards ") + run.missingShards.join(", ");
+          detailsCell.append(node("small", missing), node("br"));
         }
         for (const shard of run.shards) {
-          detailsCell.append(shard.report ? link("Shard " + shard.number, shard.report)
-            : node("small", "Shard " + shard.number + " · Evidence expired"), node("br"));
+          const label = source.key.scope ? "Open report" : "Shard " + shard.number;
+          detailsCell.append(shard.report ? link(label, shard.report)
+            : node("small", "Evidence expired"), node("br"));
         }
         if (cases.length) {
           const details = node("details"), list = node("ul", undefined, "caseList");
@@ -303,7 +314,9 @@
       }
       if (!matching.length) showEmpty(rows, 5, "No runs match these filters.");
     };
-    for (const input of [workflow, from, to, environment, platform, search]) input.addEventListener("input", renderHistory);
+    for (const input of [workflow, runtime, os, from, to, environment, platform, search]) {
+      input.addEventListener("input", renderHistory);
+    }
     showHistory(true);
     renderHistory();
   }
